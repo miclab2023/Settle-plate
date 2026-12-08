@@ -1,0 +1,2563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pharmacy Microbiological Monitoring & QC Portal</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        pantone: {
+                            blue: '#0F4C81',       /* Pantone 19-4052 Classic Blue */
+                            blueLight: '#E8F0F8',
+                            green: '#009B77',      /* Pantone 17-5641 Emerald Green */
+                            greenLight: '#E6F5F1',
+                            yellow: '#F5DF4D',     /* Pantone 13-0647 Illuminating Yellow */
+                            yellowLight: '#FEFBE8',
+                            yellowDark: '#B49400',
+                            alert: '#DC2626',      /* Critical Positive Alert Red */
+                            alertLight: '#FEF2F2'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom Scrollbar & Subtle Transitions */
+        body {
+            background-color: #F4F7FA;
+            color: #1E293B;
+        }
+        .tab-active {
+            border-bottom: 3px solid #F5DF4D;
+            background-color: rgba(255, 255, 255, 0.12);
+            color: #FFFFFF;
+        }
+        .positive-pulse {
+            animation: pulseRed 2s infinite;
+        }
+        @keyframes pulseRed {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.4); }
+            50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans antialiased">
+
+    <!-- Top Navigation Header (Pantone Classic Blue + Illuminating Yellow Accents) -->
+    <header class="bg-pantone-blue text-white shadow-lg sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between py-4 gap-4">
+                <!-- Brand & Lab Title -->
+                <div class="flex items-center space-x-3">
+                    <div class="bg-pantone-yellow text-pantone-blue p-2.5 rounded-xl shadow-md">
+                        <i class="fa-solid fa-microscope text-2xl"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h1 class="text-lg sm:text-xl font-bold tracking-tight">Microbiology Environmental & Aseptic QC</h1>
+                            <span class="hidden sm:inline-block bg-pantone-green text-white text-xs font-semibold px-2.5 py-0.5 rounded-full">QMH Lab Portal</span>
+                        </div>
+                        <p class="text-xs text-blue-200">Pharmacy Intravenous Admixture Service & Cytotoxic/Biologics Reconstitution Unit</p>
+                    </div>
+                </div>
+
+                <!-- Google Drive Folder Sync Status & Connect Control -->
+                <div class="flex flex-wrap items-center gap-2 bg-white/10 border border-white/20 rounded-xl px-3 py-2">
+                    <div class="text-xs">
+                        <div class="flex items-center gap-1.5 font-bold text-pantone-yellow">
+                            <i class="fa-brands fa-google-drive"></i>
+                            <span id="gdriveStatusLabel">Drive: Offline (Local Mode)</span>
+                        </div>
+                        <div class="text-[10px] text-blue-100" id="gdriveFolderHint">Target Folder: Pharmacy</div>
+                    </div>
+                    <button type="button" onclick="openDriveConnectModal()" id="gdriveConnectBtn" class="bg-pantone-yellow hover:bg-yellow-300 text-pantone-blue text-xs font-bold px-3 py-1.5 rounded-lg shadow transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-plug"></i>
+                        <span>Connect Drive</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Navigation Tabs -->
+            <nav class="flex space-x-1 sm:space-x-4 overflow-x-auto pt-1" aria-label="Tabs">
+                <button onclick="switchTab('registration')" id="tab-registration" class="tab-active flex items-center gap-2 px-4 py-3 text-sm font-semibold rounded-t-lg transition whitespace-nowrap">
+                    <i class="fa-solid fa-camera text-pantone-yellow"></i>
+                    <span>1. Sample Registration & Photo Log</span>
+                </button>
+                <button onclick="switchTab('results')" id="tab-results" class="text-blue-200 hover:text-white flex items-center gap-2 px-4 py-3 text-sm font-semibold rounded-t-lg transition whitespace-nowrap">
+                    <i class="fa-solid fa-vial-circle-check text-pantone-green"></i>
+                    <span>2. Incubation & Result Entry</span>
+                    <span id="navPositiveBadge" class="hidden bg-pantone-alert text-white text-xs font-bold px-2 py-0.5 rounded-full">0</span>
+                </button>
+                <button onclick="switchTab('management')" id="tab-management" class="text-blue-200 hover:text-white flex items-center gap-2 px-4 py-3 text-sm font-semibold rounded-t-lg transition whitespace-nowrap">
+                    <i class="fa-solid fa-chart-column text-pantone-yellow"></i>
+                    <span>3. Monthly Management & QC Stats</span>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Custom Toast / Notification Banner (Replaces alert()) -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-md w-full px-4 pointer-events-none"></div>
+
+    <!-- Main Content Workspace -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+        <!-- ===================================================================== -->
+        <!-- PAGE 1: SAMPLE REGISTRATION & DAILY PHOTO UPLOAD                      -->
+        <!-- ===================================================================== -->
+        <section id="view-registration" class="space-y-6">
+            <!-- Incubation Conditions Reminder Bubble -->
+            <div class="bg-pantone-yellowLight border-2 border-pantone-yellow rounded-2xl p-4 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <div class="flex items-start gap-3">
+                    <div class="bg-pantone-blue text-pantone-yellow p-2.5 rounded-xl shrink-0">
+                        <i class="fa-solid fa-temperature-three-quarters text-lg"></i>
+                    </div>
+                    <div class="text-xs text-slate-800 space-y-1">
+                        <div class="font-bold text-pantone-blue text-sm flex items-center gap-2">
+                            <span>Incubation Conditions Reminder</span>
+                            <span class="text-[11px] bg-pantone-blue text-white px-2 py-0.5 rounded-full font-semibold">Mark START, TRANSFER & END Dates</span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-1 text-slate-700 pt-0.5">
+                            <div>• <strong>TSA settle plate (大碟):</strong> 32.5°C 2 days <i class="fa-solid fa-arrow-right text-pantone-blue mx-0.5"></i> 22.5°C 3 days</div>
+                            <div>• <strong>SDA settle plate (大碟):</strong> 22.5°C 5 days</div>
+                            <div>• <strong>TSA contact plate (小碟) / Air:</strong> 32.5°C 5 days</div>
+                            <div>• <strong>SDA contact plate (粉紅色小碟) / Air:</strong> 22.5°C 5 days</div>
+                            <div class="sm:col-span-2">• <strong>Aseptic kit (Broth in 針筒, 玻璃樽):</strong> 32.5°C 14 days</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Left 5 Cols: Minimal Registration Form + Photo OCR Extractor -->
+                <div class="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="bg-pantone-blue px-5 py-3.5 flex items-center justify-between text-white">
+                        <h2 class="font-bold text-base flex items-center gap-2">
+                            <i class="fa-solid fa-camera text-pantone-yellow"></i>
+                            <span>Daily Form Registration</span>
+                        </h2>
+                        <span class="text-[11px] bg-white/15 px-2.5 py-0.5 rounded-full text-blue-100">Auto-Extract</span>
+                    </div>
+
+                    <div class="p-5 space-y-4">
+                        <!-- Lab Staff Name Input -->
+                        <div>
+                            <label for="regStaff" class="block text-xs font-bold text-slate-700 mb-1">Lab Staff Name *</label>
+                            <input type="text" id="regStaff" required placeholder="Enter your name (ignores name on photo)" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-pantone-blue focus:outline-none">
+                        </div>
+
+                        <!-- Collection Date & Date Test Received -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label for="regCollectionDate" class="block text-xs font-bold text-slate-700 mb-1">Collection Date *</label>
+                                <input type="date" id="regCollectionDate" onchange="syncCollectionDateToPreview()" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-pantone-blue focus:outline-none">
+                            </div>
+                            <div>
+                                <label for="regReceivedDate" class="block text-xs font-bold text-slate-700 mb-1">Date Test Received *</label>
+                                <input type="date" id="regReceivedDate" onchange="updateExtractedIncubationPreview()" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-pantone-blue focus:outline-none">
+                            </div>
+                        </div>
+
+                        <!-- Daily Form Photo Uploader -->
+                        <div class="bg-pantone-blueLight/60 border-2 border-dashed border-pantone-blue/40 rounded-xl p-4 text-center">
+                            <input type="file" id="formPhotoInput" accept="image/*" class="hidden" onchange="handlePhotoUpload(event)">
+                            <div id="photoPlaceholder" class="cursor-pointer py-3" onclick="document.getElementById('formPhotoInput').click()">
+                                <i class="fa-solid fa-cloud-arrow-up text-3xl text-pantone-blue mb-1.5"></i>
+                                <p class="text-xs font-bold text-pantone-blue">Upload Daily Pharmacy Monitoring Form Photo</p>
+                                <p class="text-[11px] text-slate-500 mt-0.5">Extracts MIC Lab No., Department & Location automatically</p>
+                            </div>
+                            <div id="photoPreviewBox" class="hidden space-y-2">
+                                <div class="relative inline-block">
+                                    <img id="photoPreviewImg" src="" alt="Form Preview" class="max-h-44 mx-auto rounded-lg shadow border border-slate-300 object-contain">
+                                    <button type="button" onclick="clearCurrentPhotoUpload()" title="Delete uploaded photo" class="absolute -top-2 -right-2 bg-pantone-alert hover:bg-red-700 text-white w-7 h-7 rounded-full shadow flex items-center justify-center text-xs transition">
+                                        <i class="fa-solid fa-trash-can"></i>
+                                    </button>
+                                </div>
+                                <div class="flex items-center justify-between pt-1">
+                                    <span id="ocrStatusBadge" class="text-xs font-semibold text-pantone-green"></span>
+                                    <div class="flex items-center gap-3">
+                                        <button type="button" onclick="clearCurrentPhotoUpload()" class="text-xs font-semibold text-pantone-alert hover:underline">
+                                            Delete Photo
+                                        </button>
+                                        <button type="button" onclick="document.getElementById('formPhotoInput').click()" class="text-xs font-semibold text-pantone-blue underline">
+                                            Replace Photo
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Extracted Data Verification & Incubation Schedule Preview -->
+                        <div id="extractedPreviewCard" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3">
+                            <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+                                <span class="text-xs font-bold text-pantone-blue uppercase">Extracted Form Details</span>
+                                <span id="extractedCountBadge" class="text-xs font-bold bg-pantone-green text-white px-2 py-0.5 rounded-full">0 Sample(s)</span>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-2 text-xs">
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Sampling Date</label>
+                                    <input type="date" id="extSamplingDate" class="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Department</label>
+                                    <select id="extDept" class="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white">
+                                        <option value="Pharmacy Intravenous Admixture Service">PIVAS</option>
+                                        <option value="Cytotoxic and Biologics Reconstitution Unit">CBRU</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Site</label>
+                                    <select id="extSite" class="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white">
+                                        <option value="F1">F1</option>
+                                        <option value="K6N">K6N</option>
+                                        <option value="KLG backup site">KLG backup site</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Test Type</label>
+                                    <select id="extTestType" onchange="updateExtractedIncubationPreview()" class="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white">
+                                        <option value="TSA settle plate">TSA settle plate</option>
+                                        <option value="SDA settle plate">SDA settle plate</option>
+                                        <option value="TSA contact plate">TSA contact plate</option>
+                                        <option value="TSA air sampling">TSA air sampling</option>
+                                        <option value="SDA contact plate">SDA contact plate</option>
+                                        <option value="SDA air sampling">SDA air sampling</option>
+                                        <option value="Aseptic technique validation">Aseptic technique validation</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <!-- Auto-Computed Incubation Temp & Dates Box -->
+                            <div class="bg-pantone-blueLight border border-blue-200 rounded-lg p-2.5 text-xs space-y-1">
+                                <div class="font-bold text-pantone-blue flex items-center justify-between">
+                                    <span><i class="fa-solid fa-temperature-half mr-1"></i>Incubation Schedule</span>
+                                    <span id="extIncTempText" class="text-[11px] bg-white px-2 py-0.5 rounded border border-blue-200">32.5°C (2d) → 22.5°C (3d)</span>
+                                </div>
+                                <div class="grid grid-cols-3 gap-1 text-[11px] text-slate-700 pt-1">
+                                    <div><strong>START:</strong> <span id="extIncStart">—</span></div>
+                                    <div><strong>TRANSFER:</strong> <span id="extIncTransfer">—</span></div>
+                                    <div><strong>END:</strong> <span id="extIncEnd">—</span></div>
+                                </div>
+                            </div>
+
+                            <!-- Editable Extracted MIC Lab No., Culture Type & Location Rows -->
+                            <div class="space-y-1.5">
+                                <div class="flex items-center justify-between">
+                                    <label class="text-[11px] font-bold text-slate-700">MIC Lab No., Culture Type & Location (Verify / Edit)</label>
+                                    <button type="button" onclick="addEmptyExtractedRow()" class="text-[11px] font-bold text-pantone-blue hover:underline">
+                                        + Add Row
+                                    </button>
+                                </div>
+                                <div id="extractedRowsList" class="space-y-1.5 max-h-56 overflow-y-auto pr-1"></div>
+                            </div>
+
+                            <button type="button" onclick="saveExtractedSamples()" class="w-full bg-pantone-green hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs shadow transition flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-floppy-disk"></i>
+                                <span>Confirm & Register Samples</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right 7 Cols: Retrieve Photos Bubble + Registered Samples Table -->
+                <div class="lg:col-span-7 space-y-4">
+                    <!-- Retrieve Previous Uploaded Photos Bubble -->
+                    <div class="bg-pantone-blueLight/70 border border-pantone-blue/30 rounded-2xl shadow-sm p-4 space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="bg-pantone-blue text-pantone-yellow w-7 h-7 rounded-lg flex items-center justify-center text-xs">
+                                    <i class="fa-solid fa-folder-open"></i>
+                                </span>
+                                <div>
+                                    <span class="text-xs font-bold text-pantone-blue uppercase block">Retrieve Uploaded Form Photos</span>
+                                    <span class="text-[11px] text-slate-600">Select a date to filter & view previously uploaded forms</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <input type="date" id="photoRetrieveDate" onchange="renderPhotoThumbnails()" class="rounded-lg border border-pantone-blue/40 px-2.5 py-1 text-xs bg-white font-medium text-slate-700">
+                                <button type="button" onclick="document.getElementById('photoRetrieveDate').value=''; renderPhotoThumbnails();" class="text-xs font-semibold text-pantone-blue hover:underline">
+                                    Show All
+                                </button>
+                            </div>
+                        </div>
+                        <div id="photoThumbnailsList" class="flex items-center gap-2.5 overflow-x-auto pb-1 pt-1">
+                            <span class="text-xs text-slate-500 italic">No form photos uploaded yet.</span>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                        <div class="bg-slate-50 px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                            <h3 class="font-bold text-sm text-pantone-blue">Registered Samples & Incubation Schedule</h3>
+                            <div class="flex items-center gap-2">
+                                <input type="date" id="filterRegDate" onchange="renderRegistrationTable()" class="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white">
+                                <button onclick="document.getElementById('filterRegDate').value=''; renderRegistrationTable();" class="text-xs text-slate-500 hover:text-pantone-blue underline">All</button>
+                            </div>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-50 text-[11px] font-bold text-slate-500 uppercase border-b border-slate-200">
+                                        <th class="py-2.5 px-4">MIC Lab No. / Dates</th>
+                                        <th class="py-2.5 px-4">Location & Site</th>
+                                        <th class="py-2.5 px-4">Media & Incubation</th>
+                                        <th class="py-2.5 px-4">Reg. Staff</th>
+                                        <th class="py-2.5 px-4 text-right">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="registrationTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===================================================================== -->
+        <!-- PAGE 2: INCUBATION RESULT ENTRY & WORD/PDF EXPORT                     -->
+        <!-- ===================================================================== -->
+        <section id="view-results" class="hidden space-y-6">
+            <!-- Critical Positive Organism Alert Banner -->
+            <div id="positiveAlertBanner" class="hidden bg-pantone-alertLight border-2 border-pantone-alert rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 positive-pulse">
+                <div class="flex items-center gap-3 text-pantone-alert">
+                    <i class="fa-solid fa-triangle-exclamation text-2xl"></i>
+                    <div>
+                        <h3 class="font-bold text-sm">CRITICAL POSITIVE GROWTH DETECTED — PHONE PHARMACY IMMEDIATELY</h3>
+                        <p class="text-xs text-red-800">Any growth on agar must be telephoned immediately: <strong>PIVS at Ext. 5761</strong> | <strong>CBRU at Ext. 5760</strong>.</p>
+                    </div>
+                </div>
+                <span id="positiveAlertCount" class="bg-pantone-alert text-white text-xs font-bold px-3 py-1.5 rounded-full self-start sm:self-center">0 Active Positive(s)</span>
+            </div>
+
+            <!-- Filter Bar & Separate PIVAS / CBRU Export Actions -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-3">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Date From</label>
+                            <input type="date" id="resultFilterDateFrom" onchange="renderResultsTable()" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs bg-white">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Date To</label>
+                            <input type="date" id="resultFilterDateTo" onchange="renderResultsTable()" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs bg-white">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Department</label>
+                            <select id="resultFilterDept" onchange="renderResultsTable()" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs bg-white">
+                                <option value="ALL">All Departments</option>
+                                <option value="Pharmacy Intravenous Admixture Service">Pharmacy Intravenous Admixture Service (PIVAS)</option>
+                                <option value="Cytotoxic and Biologics Reconstitution Unit">Cytotoxic and Biologics Reconstitution Unit (CBRU)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Status</label>
+                            <select id="resultFilterStatus" onchange="renderResultsTable()" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs bg-white">
+                                <option value="ALL">All Statuses</option>
+                                <option value="INCUBATING">Incubating (Pending)</option>
+                                <option value="POSITIVE">POSITIVE (Red Alert)</option>
+                                <option value="NEGATIVE">Negative (Final)</option>
+                            </select>
+                        </div>
+                        <button onclick="document.getElementById('resultFilterDateFrom').value=''; document.getElementById('resultFilterDateTo').value=''; document.getElementById('resultFilterDept').value='ALL'; document.getElementById('resultFilterStatus').value='ALL'; renderResultsTable();" class="mt-4 text-xs font-semibold text-slate-500 hover:text-pantone-blue underline">
+                            Reset
+                        </button>
+                    </div>
+
+                    <button onclick="markEndOfIncubationBatch()" class="bg-pantone-green hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm flex items-center gap-2 transition">
+                        <i class="fa-solid fa-check-double"></i>
+                        <span>Mark End-of-Incubation Negative</span>
+                    </button>
+                </div>
+
+                <!-- Separate Export Buttons for PIVAS & CBRU (PDF + Word .doc) -->
+                <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 -mx-4 -mb-4 px-4 py-3 rounded-b-2xl">
+                    <div class="text-xs text-slate-600">
+                        <strong class="text-pantone-blue">Separate Department Reports:</strong> Exports 1 file for <strong>PIVAS</strong> and 1 file for <strong>CBRU</strong> directly into your Google Drive folder <span class="font-semibold text-pantone-green">"Pharmacy"</span> (plus local download).
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button onclick="exportDepartmentReports('pdf')" class="bg-pantone-blue hover:bg-blue-900 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-sm flex items-center gap-1.5 transition">
+                            <i class="fa-solid fa-file-pdf text-pantone-yellow"></i>
+                            <span>Export PIVAS & CBRU (PDF)</span>
+                        </button>
+                        <button onclick="exportDepartmentReports('doc')" class="bg-white hover:bg-slate-100 text-pantone-blue border border-pantone-blue/30 text-xs font-bold px-3.5 py-2 rounded-xl shadow-sm flex items-center gap-1.5 transition">
+                            <i class="fa-solid fa-file-word text-pantone-blue"></i>
+                            <span>Export PIVAS & CBRU (.doc)</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Results Table -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-pantone-blue text-white text-xs uppercase">
+                                <th class="py-3 px-4">Lab No. & Date</th>
+                                <th class="py-3 px-4">Location & Dept</th>
+                                <th class="py-3 px-4">Test & Incubation</th>
+                                <th class="py-3 px-4">Result Status</th>
+                                <th class="py-3 px-4">Phone Notification / Comments</th>
+                                <th class="py-3 px-4">Result Staff</th>
+                                <th class="py-3 px-4 text-right">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="resultsTableBody" class="divide-y divide-slate-200 text-sm"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===================================================================== -->
+        <!-- PAGE 3: MONTHLY MANAGEMENT & NEGATIVE CONTROL QC STATS                -->
+        <!-- ===================================================================== -->
+        <section id="view-management" class="hidden space-y-6">
+            <!-- Month Selector & KPI Cards -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div>
+                    <h2 class="text-lg font-bold text-pantone-blue">Monthly Workload & Quality Control Summary</h2>
+                    <p class="text-xs text-slate-500">Separated daily test counts for PIAS (F1 / KLG backup site) & CBRU (K6N / KLG backup site)</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <label class="text-xs font-bold text-slate-600 uppercase">Select Month:</label>
+                    <input type="month" id="mgmtMonthPicker" onchange="renderManagementView()" class="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-pantone-blue bg-slate-50">
+                </div>
+            </div>
+
+            <!-- 4 KPI Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="bg-white rounded-2xl p-5 border-l-4 border-pantone-blue shadow-sm">
+                    <div class="text-xs font-bold text-slate-500 uppercase">PIAS Monthly Tests</div>
+                    <div class="text-2xl font-bold text-pantone-blue mt-1" id="mgmtPivasTotal">0</div>
+                    <div class="text-xs text-slate-600 mt-1" id="mgmtPivasSiteSplit">F1: 0 | KLG backup site: 0</div>
+                </div>
+                <div class="bg-white rounded-2xl p-5 border-l-4 border-pantone-green shadow-sm">
+                    <div class="text-xs font-bold text-slate-500 uppercase">CBRU Monthly Tests</div>
+                    <div class="text-2xl font-bold text-pantone-green mt-1" id="mgmtCbruTotal">0</div>
+                    <div class="text-xs text-slate-600 mt-1" id="mgmtCbruSiteSplit">K6N: 0 | KLG backup site: 0</div>
+                </div>
+                <div class="bg-white rounded-2xl p-5 border-l-4 border-pantone-alert shadow-sm">
+                    <div class="text-xs font-bold text-slate-500 uppercase">Positive Growth Alerts</div>
+                    <div class="text-2xl font-bold text-pantone-alert mt-1" id="mgmtPositiveCount">0</div>
+                    <div class="text-xs text-slate-600 mt-1">Phoned immediately to Pharmacy</div>
+                </div>
+                <div class="bg-white rounded-2xl p-5 border-l-4 border-pantone-yellowDark shadow-sm">
+                    <div class="text-xs font-bold text-slate-500 uppercase">Negative Control (NC) Pass</div>
+                    <div class="text-2xl font-bold text-pantone-yellowDark mt-1" id="mgmtNcPassRate">100%</div>
+                    <div class="text-xs text-slate-600 mt-1" id="mgmtNcSummary">0 Passed / 0 Recorded</div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Left 8 Cols: Department Daily Test Count Tables -->
+                <div class="lg:col-span-8 space-y-6">
+                    <!-- PIAS Table -->
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                        <div class="bg-pantone-blue px-5 py-3 flex items-center justify-between text-white">
+                            <h3 class="font-bold text-sm">Pharmacy Intravenous Admixture Service (PIAS — F1 / KLG backup site)</h3>
+                            <span id="pivasBadgeTotal" class="bg-pantone-yellow text-pantone-blue text-xs font-bold px-2.5 py-0.5 rounded-full">0 Tests</span>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead>
+                                    <tr class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                                        <th class="py-2.5 px-3">Date</th>
+                                        <th class="py-2.5 px-2 text-center">Site</th>
+                                        <th class="py-2.5 px-2 text-center">TSA Settle</th>
+                                        <th class="py-2.5 px-2 text-center">TSA Contact</th>
+                                        <th class="py-2.5 px-2 text-center">TSA Air</th>
+                                        <th class="py-2.5 px-2 text-center">SDA Contact</th>
+                                        <th class="py-2.5 px-2 text-center">SDA Air</th>
+                                        <th class="py-2.5 px-2 text-center">Aseptic</th>
+                                        <th class="py-2.5 px-3 text-right">Daily Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="pivasDailyTableBody" class="divide-y divide-slate-100"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- CBRU Table -->
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                        <div class="bg-pantone-green px-5 py-3 flex items-center justify-between text-white">
+                            <h3 class="font-bold text-sm">Cytotoxic & Biologics Reconstitution Unit (CBRU — K6N / KLG backup site)</h3>
+                            <span id="cbruBadgeTotal" class="bg-white text-pantone-green text-xs font-bold px-2.5 py-0.5 rounded-full">0 Tests</span>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead>
+                                    <tr class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                                        <th class="py-2.5 px-3">Date</th>
+                                        <th class="py-2.5 px-2 text-center">Site</th>
+                                        <th class="py-2.5 px-2 text-center">TSA Settle</th>
+                                        <th class="py-2.5 px-2 text-center">TSA Contact</th>
+                                        <th class="py-2.5 px-2 text-center">TSA Air</th>
+                                        <th class="py-2.5 px-2 text-center">SDA Contact</th>
+                                        <th class="py-2.5 px-2 text-center">SDA Air</th>
+                                        <th class="py-2.5 px-2 text-center">Aseptic</th>
+                                        <th class="py-2.5 px-3 text-right">Daily Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="cbruDailyTableBody" class="divide-y divide-slate-100"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right 4 Cols: Monthly Negative Control (NC) QC Log -->
+                <div class="lg:col-span-4 space-y-4">
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                        <div class="bg-pantone-yellow px-5 py-3 text-pantone-blue font-bold text-sm flex items-center gap-2">
+                            <i class="fa-solid fa-shield-virus"></i>
+                            <span>Monthly Negative Control (NC) Log</span>
+                        </div>
+                        <form onsubmit="addNegativeControl(event)" class="p-4 space-y-3 border-b border-slate-100 bg-slate-50/60">
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Date *</label>
+                                    <input type="date" id="ncDate" required class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-slate-600 mb-1">NC Lab No. *</label>
+                                    <input type="text" id="ncLabNo" required placeholder="e.g. 26M086914(6)" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono uppercase bg-white">
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Agar Media *</label>
+                                    <select id="ncMedia" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
+                                        <option value="TSA (Bacterial)">TSA (Bacterial)</option>
+                                        <option value="SDA (Fungal)">SDA (Fungal)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-slate-600 mb-1">QC Result *</label>
+                                    <select id="ncResult" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
+                                        <option value="PASS (No Growth)">PASS (No Growth)</option>
+                                        <option value="FAIL (Contaminated)">FAIL (Contaminated)</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 mb-1">Responsible Staff *</label>
+                                <input type="text" id="ncStaff" required placeholder="Enter staff name" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
+                            </div>
+                            <button type="submit" class="w-full bg-pantone-blue hover:bg-blue-900 text-white font-semibold py-2 rounded-xl text-xs shadow transition">
+                                + Record Negative Control
+                            </button>
+                        </form>
+
+                        <div class="p-4 space-y-2 max-h-80 overflow-y-auto" id="ncRecordsList">
+                            <!-- Populated by JS -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL: RESULT INPUT & POSITIVE ORGANISM PHONE LOG                     -->
+    <!-- ===================================================================== -->
+    <div id="resultModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div id="modalHeader" class="bg-pantone-blue px-5 py-4 flex items-center justify-between text-white">
+                <div>
+                    <h3 class="font-bold text-base" id="modalTitle">Update Microbiological Result</h3>
+                    <p class="text-xs text-blue-200" id="modalSubtitle">Lab No: 26M391253(5)</p>
+                </div>
+                <button onclick="closeResultModal()" class="text-white/80 hover:text-white text-lg">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <form onsubmit="saveResultUpdate(event)" class="p-5 space-y-4">
+                <input type="hidden" id="editSampleId">
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 uppercase mb-1.5">Growth / Incubation Outcome *</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="resultStatus" value="INCUBATING" onchange="togglePositiveFields()" class="peer hidden">
+                            <div class="text-center py-2.5 px-2 rounded-xl border border-slate-300 peer-checked:bg-pantone-yellowLight peer-checked:border-pantone-yellowDark peer-checked:text-pantone-yellowDark text-xs font-bold transition">
+                                <i class="fa-solid fa-hourglass-half block mb-1"></i> Incubating
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="resultStatus" value="NEGATIVE" onchange="togglePositiveFields()" class="peer hidden">
+                            <div class="text-center py-2.5 px-2 rounded-xl border border-slate-300 peer-checked:bg-pantone-greenLight peer-checked:border-pantone-green peer-checked:text-pantone-green text-xs font-bold transition">
+                                <i class="fa-solid fa-circle-check block mb-1"></i> Negative (0)
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="resultStatus" value="POSITIVE" onchange="togglePositiveFields()" class="peer hidden">
+                            <div class="text-center py-2.5 px-2 rounded-xl border border-slate-300 peer-checked:bg-pantone-alertLight peer-checked:border-pantone-alert peer-checked:text-pantone-alert text-xs font-bold transition">
+                                <i class="fa-solid fa-bacteria block mb-1"></i> POSITIVE
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Standard CFU / Turbidity Reading -->
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label id="editReadingLabel" class="block text-xs font-semibold text-slate-700 mb-1">Number of CFU / plate *</label>
+                        <input type="text" id="editReading" required placeholder="e.g. 0 or 3 CFU/plate" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Date Result Inputted *</label>
+                        <input type="date" id="editResultDate" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                    </div>
+                </div>
+
+                <!-- POSITIVE GROWTH MANDATORY PHONE LOG (Red Box) -->
+                <div id="positiveFieldsBox" class="hidden bg-pantone-alertLight border-2 border-pantone-alert rounded-xl p-4 space-y-3">
+                    <div class="flex items-start gap-2 text-pantone-alert font-bold text-xs">
+                        <i class="fa-solid fa-phone-volume text-base mt-0.5"></i>
+                        <div>
+                            <div class="uppercase">Mandatory Phone Call Reminder</div>
+                            <div class="text-red-900 font-semibold mt-0.5">
+                                Please phone positive result immediately to: <span class="underline">PIVS at Ext. 5761</span> or <span class="underline">CBRU at Ext. 5760</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-xs font-semibold text-red-900 mb-1">Phoned To (Dept / Staff) *</label>
+                            <input type="text" id="editPhonedTo" placeholder="e.g. PIVS Ext. 5761 / CBRU Ext. 5760" class="w-full rounded-lg border border-red-300 px-3 py-1.5 text-sm bg-white">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-red-900 mb-1">Date & Time Phoned *</label>
+                            <input type="text" id="editPhonedTime" placeholder="e.g. 05/12/2026 14:30" class="w-full rounded-lg border border-red-300 px-3 py-1.5 text-sm bg-white">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Responsible Lab Staff *</label>
+                        <input type="text" id="editResultStaff" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-slate-50">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Comments / Action</label>
+                        <input type="text" id="editComments" placeholder="Optional remarks" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                    </div>
+                </div>
+
+                <div class="pt-2 flex justify-end gap-2 border-t border-slate-100">
+                    <button type="button" onclick="closeResultModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100">Cancel</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl text-sm font-semibold bg-pantone-blue hover:bg-blue-900 text-white shadow">Save Result</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Image Viewer Modal -->
+    <div id="photoViewerModal" class="fixed inset-0 bg-slate-900/80 z-50 hidden flex items-center justify-center p-4" onclick="this.classList.add('hidden')">
+        <div class="bg-white rounded-2xl max-w-3xl w-full p-4 space-y-3" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between border-b pb-2">
+                <h4 id="photoViewerTitle" class="font-bold text-sm text-pantone-blue">Uploaded Form Photo</h4>
+                <button onclick="document.getElementById('photoViewerModal').classList.add('hidden')" class="text-slate-500 hover:text-slate-800"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <img id="photoViewerFullImg" src="" alt="Full Form" class="max-h-[75vh] mx-auto rounded-lg object-contain">
+        </div>
+    </div>
+
+    <!-- Modal: Edit Registered Sample Data -->
+    <div id="editRegModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div class="bg-pantone-blue px-5 py-4 flex items-center justify-between text-white">
+                <div>
+                    <h3 class="font-bold text-base">Edit Registered Sample</h3>
+                    <p class="text-xs text-blue-200">Modify inputted registration details & recalculate incubation dates</p>
+                </div>
+                <button onclick="closeEditRegModal()" class="text-white/80 hover:text-white text-lg">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <form onsubmit="saveEditedRegSample(event)" class="p-5 space-y-3.5 text-xs">
+                <input type="hidden" id="editRegId">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">MIC Lab No. *</label>
+                        <input type="text" id="editRegLabNo" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono uppercase">
+                    </div>
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">Registered Staff *</label>
+                        <input type="text" id="editRegStaff" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">Collection Date *</label>
+                        <input type="date" id="editRegCollectionDate" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">Date Test Received *</label>
+                        <input type="date" id="editRegReceivedDate" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">Department *</label>
+                        <select id="editRegDept" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white">
+                            <option value="Pharmacy Intravenous Admixture Service">PIVAS</option>
+                            <option value="Cytotoxic and Biologics Reconstitution Unit">CBRU</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">Site *</label>
+                        <select id="editRegSite" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white">
+                            <option value="F1">F1</option>
+                            <option value="K6N">K6N</option>
+                            <option value="KLG backup site">KLG backup site</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">Test Type *</label>
+                        <select id="editRegTestType" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white">
+                            <option value="TSA settle plate">TSA settle plate</option>
+                            <option value="SDA settle plate">SDA settle plate</option>
+                            <option value="TSA contact plate">TSA contact plate</option>
+                            <option value="TSA air sampling">TSA air sampling</option>
+                            <option value="SDA contact plate">SDA contact plate</option>
+                            <option value="SDA air sampling">SDA air sampling</option>
+                            <option value="Aseptic technique validation">Aseptic technique validation</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">Location / Item *</label>
+                        <input type="text" id="editRegLocation" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                    </div>
+                </div>
+                <div class="pt-2 flex justify-end gap-2 border-t border-slate-100">
+                    <button type="button" onclick="closeEditRegModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100">Cancel</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl text-sm font-semibold bg-pantone-green hover:bg-emerald-700 text-white shadow">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: Google Drive Restricted Folder Connection -->
+    <div id="driveConnectModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div class="bg-pantone-blue px-5 py-4 flex items-center justify-between text-white">
+                <div class="flex items-center gap-2">
+                    <i class="fa-brands fa-google-drive text-pantone-yellow text-lg"></i>
+                    <div>
+                        <h3 class="font-bold text-base">Google Drive Folder Storage</h3>
+                        <p class="text-xs text-blue-200">Folder: Pharmacy</p>
+                    </div>
+                </div>
+                <button onclick="closeDriveConnectModal()" class="text-white/80 hover:text-white text-lg">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-4 text-xs">
+                <div class="bg-pantone-greenLight border border-pantone-green/30 rounded-xl p-3 text-slate-700 space-y-1">
+                    <div class="font-bold text-pantone-green flex items-center gap-1.5">
+                        <i class="fa-solid fa-lock"></i>
+                        <span>Dedicated "Pharmacy" Folder Sync</span>
+                    </div>
+                    <p>Connects to your existing <strong>"Pharmacy"</strong> folder in Google Drive and saves all compressed form photos, database records, and exported <strong>PIVAS / CBRU</strong> reports inside that folder only.</p>
+                </div>
+
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Google OAuth Client ID *</label>
+                    <input type="text" id="gdriveClientIdInput" placeholder="e.g. 1234567890-abc.apps.googleusercontent.com" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono">
+                    <p class="text-[11px] text-slate-500 mt-1">Enter your Google Cloud Web OAuth Client ID to authorize saving compressed photos and reports into your <strong>Pharmacy</strong> folder.</p>
+                </div>
+
+                <div id="driveConnectedInfoBox" class="hidden bg-pantone-blueLight border border-blue-200 rounded-xl p-3 space-y-1">
+                    <div class="font-bold text-pantone-blue">Connected Folder Verified</div>
+                    <div class="text-[11px] text-slate-700">Folder Name: <strong>Pharmacy</strong></div>
+                    <div class="text-[11px] text-slate-500 font-mono" id="driveFolderIdDisplay">ID: —</div>
+                </div>
+
+                <div class="pt-2 flex justify-end gap-2 border-t border-slate-100">
+                    <button type="button" onclick="closeDriveConnectModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">Close</button>
+                    <button type="button" onclick="authorizeGoogleDrive()" class="px-4 py-2 rounded-xl text-xs font-bold bg-pantone-green hover:bg-emerald-700 text-white shadow flex items-center gap-1.5">
+                        <i class="fa-brands fa-google"></i>
+                        <span>Sign In & Connect "Pharmacy"</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- JAVASCRIPT APPLICATION LOGIC                                          -->
+    <!-- ===================================================================== -->
+    <script>
+        // --- 0. GOOGLE DRIVE FOLDER INTEGRATION (`Pharmacy`) ---
+        const GDRIVE_FOLDER_NAME = 'Pharmacy';
+        const GDRIVE_DB_FILENAME = 'micro_monitoring_database.json';
+        const GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
+
+        let gdriveAccessToken = null;
+        let gdriveFolderId = null;
+        let gdriveDbFileId = null;
+        let gdriveTokenClient = null;
+
+        function openDriveConnectModal() {
+            document.getElementById('driveConnectModal').classList.remove('hidden');
+        }
+
+        function closeDriveConnectModal() {
+            document.getElementById('driveConnectModal').classList.add('hidden');
+        }
+
+        function authorizeGoogleDrive() {
+            const clientId = document.getElementById('gdriveClientIdInput').value.trim();
+            if (!clientId) {
+                showToast('Client ID Required', 'Please enter your Google OAuth 2.0 Client ID.', 'alert');
+                return;
+            }
+            if (!window.google || !google.accounts || !google.accounts.oauth2) {
+                showToast('Google SDK Loading', 'Google Identity Services is still loading. Please try again in a second.', 'info');
+                return;
+            }
+
+            gdriveTokenClient = google.accounts.oauth2.initTokenClient({
+                client_id: clientId,
+                scope: GDRIVE_SCOPE,
+                callback: async (tokenResponse) => {
+                    if (tokenResponse && tokenResponse.access_token) {
+                        gdriveAccessToken = tokenResponse.access_token;
+                        closeDriveConnectModal();
+                        await initRestrictedDriveFolder();
+                    }
+                }
+            });
+            gdriveTokenClient.requestAccessToken({ prompt: 'consent' });
+        }
+
+        async function initRestrictedDriveFolder() {
+            try {
+                updateDriveStatusUI('Connecting...', false);
+                const q = encodeURIComponent(`name='${GDRIVE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+                const searchRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)`, {
+                    headers: { Authorization: `Bearer ${gdriveAccessToken}` }
+                });
+                const searchData = await searchRes.json();
+
+                if (searchData.files && searchData.files.length > 0) {
+                    gdriveFolderId = searchData.files[0].id;
+                } else {
+                    const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
+                        method: 'POST',
+                        headers: {
+                            Authorization: `Bearer ${gdriveAccessToken}`,
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            name: GDRIVE_FOLDER_NAME,
+                            mimeType: 'application/vnd.google-apps.folder'
+                        })
+                    });
+                    const folderObj = await createRes.json();
+                    gdriveFolderId = folderObj.id;
+                }
+
+                document.getElementById('driveConnectedInfoBox').classList.remove('hidden');
+                document.getElementById('driveFolderIdDisplay').textContent = `Folder ID: ${gdriveFolderId}`;
+                updateDriveStatusUI('Drive Synced', true);
+
+                await loadDatabaseFromDriveFolder();
+                showToast('Google Drive Connected', `Connected to folder "${GDRIVE_FOLDER_NAME}".`, 'success');
+            } catch (err) {
+                console.error('Drive init error:', err);
+                updateDriveStatusUI('Drive Error', false);
+                showToast('Drive Sync Failed', 'Could not initialize Google Drive folder.', 'alert');
+            }
+        }
+
+        function updateDriveStatusUI(label, isConnected) {
+            const labelEl = document.getElementById('gdriveStatusLabel');
+            const btnEl = document.getElementById('gdriveConnectBtn');
+            labelEl.textContent = label;
+            if (isConnected) {
+                btnEl.innerHTML = '<i class="fa-solid fa-rotate"></i><span>Sync Now</span>';
+                btnEl.onclick = () => syncDatabaseToDriveFolder(true);
+            }
+        }
+
+        async function loadDatabaseFromDriveFolder() {
+            if (!gdriveAccessToken || !gdriveFolderId) return;
+            try {
+                const q = encodeURIComponent(`name='${GDRIVE_DB_FILENAME}' and '${gdriveFolderId}' in parents and trashed=false`);
+                const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)`, {
+                    headers: { Authorization: `Bearer ${gdriveAccessToken}` }
+                });
+                const data = await res.json();
+
+                if (data.files && data.files.length > 0) {
+                    gdriveDbFileId = data.files[0].id;
+                    const fileRes = await fetch(`https://www.googleapis.com/drive/v3/files/${gdriveDbFileId}?alt=media`, {
+                        headers: { Authorization: `Bearer ${gdriveAccessToken}` }
+                    });
+                    const payload = await fileRes.json();
+                    if (Array.isArray(payload.samplesDB)) samplesDB = payload.samplesDB;
+                    if (Array.isArray(payload.negativeControlsDB)) negativeControlsDB = payload.negativeControlsDB;
+                    if (Array.isArray(payload.uploadedPhotos)) {
+                        uploadedPhotos = payload.uploadedPhotos;
+                        for (const p of uploadedPhotos) {
+                            if (p.driveFileId && !p.src) {
+                                p.src = await fetchDriveImageAsDataUrl(p.driveFileId);
+                            }
+                        }
+                    }
+                    renderRegistrationTable();
+                    renderResultsTable();
+                    renderManagementView();
+                    renderPhotoThumbnails();
+                } else {
+                    await syncDatabaseToDriveFolder(false);
+                }
+            } catch (err) {
+                console.error('Load DB from Drive error:', err);
+            }
+        }
+
+        async function fetchDriveImageAsDataUrl(fileId) {
+            try {
+                const res = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {
+                    headers: { Authorization: `Bearer ${gdriveAccessToken}` }
+                });
+                const blob = await res.blob();
+                return await new Promise((resolve) => {
+                    const reader = new FileReader();
+                    reader.onloadend = () => resolve(reader.result);
+                    reader.readAsDataURL(blob);
+                });
+            } catch (e) {
+                return '';
+            }
+        }
+
+        async function uploadBlobToDriveFolder(blob, fileName, mimeType, existingFileId = null) {
+            if (!gdriveAccessToken || !gdriveFolderId) return null;
+            const metadata = existingFileId
+                ? { name: fileName, mimeType }
+                : { name: fileName, mimeType, parents: [gdriveFolderId] };
+
+            const form = new FormData();
+            form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+            form.append('file', blob);
+
+            const url = existingFileId
+                ? `https://www.googleapis.com/upload/drive/v3/files/${existingFileId}?uploadType=multipart&fields=id,name`
+                : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name';
+
+            const res = await fetch(url, {
+                method: existingFileId ? 'PATCH' : 'POST',
+                headers: { Authorization: `Bearer ${gdriveAccessToken}` },
+                body: form
+            });
+            return await res.json();
+        }
+
+        async function syncDatabaseToDriveFolder(notify = false) {
+            if (!gdriveAccessToken || !gdriveFolderId) return;
+            try {
+                const compactPhotos = uploadedPhotos.map(p => ({
+                    id: p.id,
+                    date: p.date,
+                    receivedDate: p.receivedDate,
+                    dept: p.dept,
+                    name: p.name,
+                    driveFileId: p.driveFileId || null
+                }));
+
+                const payload = JSON.stringify({
+                    updatedAt: new Date().toISOString(),
+                    folder: GDRIVE_FOLDER_NAME,
+                    samplesDB,
+                    negativeControlsDB,
+                    uploadedPhotos: compactPhotos
+                }, null, 2);
+
+                const jsonBlob = new Blob([payload], { type: 'application/json' });
+                const uploaded = await uploadBlobToDriveFolder(jsonBlob, GDRIVE_DB_FILENAME, 'application/json', gdriveDbFileId);
+                if (uploaded && uploaded.id) {
+                    gdriveDbFileId = uploaded.id;
+                }
+                if (notify) {
+                    showToast('Synced to Google Drive', `Database saved inside "${GDRIVE_FOLDER_NAME}".`, 'success');
+                }
+            } catch (err) {
+                console.error('Sync DB to Drive error:', err);
+            }
+        }
+
+        // --- HTML5 <CANVAS> IMAGE COMPRESSION (Max Width 1200px, JPEG Quality 0.7) ---
+        function compressImageWithCanvas(file, maxWidth = 1200, quality = 0.7) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = function (event) {
+                    const img = new Image();
+                    img.onload = function () {
+                        let targetW = img.width;
+                        let targetH = img.height;
+                        if (targetW > maxWidth) {
+                            targetH = Math.round((targetH * maxWidth) / targetW);
+                            targetW = maxWidth;
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = targetW;
+                        canvas.height = targetH;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, targetW, targetH);
+
+                        const compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
+                        canvas.toBlob((blob) => {
+                            resolve({ dataUrl: compressedDataUrl, blob });
+                        }, 'image/jpeg', quality);
+                    };
+                    img.onerror = reject;
+                    img.src = event.target.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // --- 1. INITIAL MOCK DATABASE ---
+        const TODAY_STR = "2026-12-05";
+        const CURRENT_MONTH = "2026-12";
+
+        let samplesDB = [
+            {
+                id: 'S-101',
+                date: '2026-12-05',
+                receivedDate: '2026-12-05',
+                labNo: '26M391253(5)',
+                dept: 'Pharmacy Intravenous Admixture Service',
+                site: 'F1',
+                testType: 'TSA settle plate',
+                agar: 'TSA',
+                location: 'LAFC 2 - Left (AM)',
+                regStaff: 'Albert So (SO)',
+                status: 'INCUBATING',
+                reading: 'Pending (Day 1/5)',
+                resultDate: '',
+                resultStaff: '',
+                organism: '',
+                phonedTo: '',
+                phonedTime: '',
+                comments: ''
+            },
+            {
+                id: 'S-102',
+                date: '2026-12-05',
+                receivedDate: '2026-12-05',
+                labNo: '26M391254(2)',
+                dept: 'Pharmacy Intravenous Admixture Service',
+                site: 'F1',
+                testType: 'TSA settle plate',
+                agar: 'TSA',
+                location: 'LAFC 2 - Right (AM)',
+                regStaff: 'Albert So (SO)',
+                status: 'INCUBATING',
+                reading: 'Pending (Day 1/5)',
+                resultDate: '',
+                resultStaff: '',
+                organism: '',
+                phonedTo: '',
+                phonedTime: '',
+                comments: ''
+            },
+            {
+                id: 'S-103',
+                date: '2026-12-04',
+                receivedDate: '2026-12-04',
+                labNo: '26M388118(3)',
+                dept: 'Cytotoxic and Biologics Reconstitution Unit',
+                site: 'K6N',
+                testType: 'TSA settle plate',
+                agar: 'TSA',
+                location: 'Isolator 1 - Left (AM)',
+                regStaff: 'Albert So (SO)',
+                status: 'POSITIVE',
+                reading: '2',
+                resultDate: '2026-12-05',
+                resultStaff: 'Albert So (SO)',
+                organism: 'Micrococcus luteus',
+                phonedTo: 'CBRU Ext. 5760',
+                phonedTime: '05/12/2026 11:15',
+                comments: 'Phoned immediately upon growth'
+            },
+            {
+                id: 'S-104',
+                date: '2026-12-04',
+                receivedDate: '2026-12-04',
+                labNo: '26M388119(0)',
+                dept: 'Cytotoxic and Biologics Reconstitution Unit',
+                site: 'K6N',
+                testType: 'TSA settle plate',
+                agar: 'TSA',
+                location: 'Isolator 1 - Right (AM)',
+                regStaff: 'Albert So (SO)',
+                status: 'INCUBATING',
+                reading: '0',
+                resultDate: '',
+                resultStaff: '',
+                organism: '',
+                phonedTo: '',
+                phonedTime: '',
+                comments: ''
+            },
+            {
+                id: 'S-105',
+                date: '2026-12-01',
+                receivedDate: '2026-12-01',
+                labNo: '26M391349(5)',
+                dept: 'Pharmacy Intravenous Admixture Service',
+                site: 'F1',
+                testType: 'TSA settle plate',
+                agar: 'TSA',
+                location: 'LAFC 2 - Left (AM)',
+                regStaff: 'Queenie Chan',
+                status: 'NEGATIVE',
+                reading: '0',
+                resultDate: '2026-12-05',
+                resultStaff: 'Albert So (SO)',
+                organism: '',
+                phonedTo: '',
+                phonedTime: '',
+                comments: ''
+            },
+            {
+                id: 'S-106',
+                date: '2026-12-01',
+                receivedDate: '2026-12-01',
+                labNo: '26M391350(5)',
+                dept: 'Pharmacy Intravenous Admixture Service',
+                site: 'F1',
+                testType: 'TSA settle plate',
+                agar: 'TSA',
+                location: 'LAFC 2 - Right (AM)',
+                regStaff: 'Queenie Chan',
+                status: 'NEGATIVE',
+                reading: '0',
+                resultDate: '2026-12-05',
+                resultStaff: 'Albert So (SO)',
+                organism: '',
+                phonedTo: '',
+                phonedTime: '',
+                comments: ''
+            },
+            {
+                id: 'S-107',
+                date: '2026-12-01',
+                receivedDate: '2026-12-01',
+                labNo: '26M391347(1)',
+                dept: 'Pharmacy Intravenous Admixture Service',
+                site: 'F1',
+                testType: 'TSA settle plate',
+                agar: 'TSA',
+                location: 'LAFC 3 - Left (AM)',
+                regStaff: 'Queenie Chan',
+                status: 'NEGATIVE',
+                reading: '0',
+                resultDate: '2026-12-05',
+                resultStaff: 'Albert So (SO)',
+                organism: '',
+                phonedTo: '',
+                phonedTime: '',
+                comments: ''
+            },
+            {
+                id: 'S-108',
+                date: '2026-12-01',
+                receivedDate: '2026-12-01',
+                labNo: '26M391348(8)',
+                dept: 'Pharmacy Intravenous Admixture Service',
+                site: 'F1',
+                testType: 'TSA settle plate',
+                agar: 'TSA',
+                location: 'LAFC 3 - Right (AM)',
+                regStaff: 'Queenie Chan',
+                status: 'NEGATIVE',
+                reading: '0',
+                resultDate: '2026-12-05',
+                resultStaff: 'Albert So (SO)',
+                organism: '',
+                phonedTo: '',
+                phonedTime: '',
+                comments: ''
+            },
+            {
+                id: 'S-109',
+                date: '2026-12-02',
+                receivedDate: '2026-12-02',
+                labNo: '26M384914(5)',
+                dept: 'Cytotoxic and Biologics Reconstitution Unit',
+                site: 'KLG backup site',
+                testType: 'TSA air sampling',
+                agar: 'TSA',
+                location: 'Isolator 1 - Left',
+                regStaff: 'Albert So (SO)',
+                status: 'NEGATIVE',
+                reading: '0',
+                resultDate: '2026-12-05',
+                resultStaff: 'Albert So (SO)',
+                organism: '',
+                phonedTo: '',
+                phonedTime: '',
+                comments: ''
+            }
+        ];
+
+        let negativeControlsDB = [
+            {
+                id: 'NC-01',
+                date: '2026-12-04',
+                labNo: '26M086914(6)',
+                media: 'TSA (Bacterial)',
+                result: 'PASS (No Growth)',
+                staff: 'Albert So (SO)'
+            },
+            {
+                id: 'NC-02',
+                date: '2026-12-01',
+                labNo: '26M086910(2)',
+                media: 'SDA (Fungal)',
+                result: 'PASS (No Growth)',
+                staff: 'Queenie Chan'
+            }
+        ];
+
+        let uploadedPhotos = [];
+        let currentUploadedDataUrl = null;
+        let currentUploadedPhotoId = null;
+        let extractedRows = [];
+
+        // --- INCUBATION PROTOCOL CALCULATOR ---
+        function addDaysToDateStr(dateStr, days) {
+            if (!dateStr) return '—';
+            const [y, m, d] = dateStr.split('-').map(Number);
+            const dt = new Date(Date.UTC(y, m - 1, d));
+            dt.setUTCDate(dt.getUTCDate() + days);
+            return dt.toISOString().split('T')[0];
+        }
+
+        function getIncubationSchedule(testType, startDate) {
+            const typeLower = (testType || '').toLowerCase();
+            let tempProtocol = '32.5°C (5 days)';
+            let transferDate = 'N/A';
+            let endDate = addDaysToDateStr(startDate, 5);
+
+            if (typeLower.includes('tsa settle')) {
+                tempProtocol = '32.5°C (2d) → 22.5°C (3d)';
+                transferDate = addDaysToDateStr(startDate, 2);
+                endDate = addDaysToDateStr(startDate, 5);
+            } else if (typeLower.includes('sda settle')) {
+                tempProtocol = '22.5°C (5 days)';
+                transferDate = 'N/A';
+                endDate = addDaysToDateStr(startDate, 5);
+            } else if (typeLower.includes('tsa contact') || typeLower.includes('tsa air')) {
+                tempProtocol = '32.5°C (5 days)';
+                transferDate = 'N/A';
+                endDate = addDaysToDateStr(startDate, 5);
+            } else if (typeLower.includes('sda contact') || typeLower.includes('sda air')) {
+                tempProtocol = '22.5°C (5 days)';
+                transferDate = 'N/A';
+                endDate = addDaysToDateStr(startDate, 5);
+            } else if (typeLower.includes('aseptic')) {
+                tempProtocol = '32.5°C (14 days)';
+                transferDate = 'N/A';
+                endDate = addDaysToDateStr(startDate, 14);
+            }
+
+            return {
+                tempProtocol,
+                startDate: startDate || '—',
+                transferDate,
+                endDate
+            };
+        }
+
+        function updateExtractedIncubationPreview() {
+            const receivedDate = document.getElementById('regReceivedDate').value || TODAY_STR;
+            const testType = document.getElementById('extTestType')?.value || 'TSA settle plate';
+            const sched = getIncubationSchedule(testType, receivedDate);
+
+            const tempEl = document.getElementById('extIncTempText');
+            if (tempEl) {
+                tempEl.textContent = sched.tempProtocol;
+                document.getElementById('extIncStart').textContent = sched.startDate;
+                document.getElementById('extIncTransfer').textContent = sched.transferDate;
+                document.getElementById('extIncEnd').textContent = sched.endDate;
+            }
+        }
+
+        // --- 2. INITIALIZATION ---
+        window.onload = function () {
+            document.getElementById('regCollectionDate').value = TODAY_STR;
+            document.getElementById('regReceivedDate').value = TODAY_STR;
+            document.getElementById('ncDate').value = TODAY_STR;
+            document.getElementById('mgmtMonthPicker').value = CURRENT_MONTH;
+            updateExtractedIncubationPreview();
+
+            renderRegistrationTable();
+            renderResultsTable();
+            renderManagementView();
+        };
+
+        function syncCollectionDateToPreview() {
+            const colDate = document.getElementById('regCollectionDate').value;
+            const extSamplingEl = document.getElementById('extSamplingDate');
+            if (colDate && extSamplingEl) {
+                extSamplingEl.value = colDate;
+            }
+        }
+
+        // --- 3. TAB NAVIGATION & TOAST NOTIFICATIONS ---
+        function switchTab(tabName) {
+            const views = ['registration', 'results', 'management'];
+            views.forEach(v => {
+                const viewEl = document.getElementById(`view-${v}`);
+                const tabEl = document.getElementById(`tab-${v}`);
+                if (v === tabName) {
+                    viewEl.classList.remove('hidden');
+                    tabEl.classList.add('tab-active');
+                    tabEl.classList.remove('text-blue-200');
+                } else {
+                    viewEl.classList.add('hidden');
+                    tabEl.classList.remove('tab-active');
+                    tabEl.classList.add('text-blue-200');
+                }
+            });
+
+            if (tabName === 'results') renderResultsTable();
+            if (tabName === 'management') renderManagementView();
+        }
+
+        function showToast(title, message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            if (!container) return;
+
+            const colors = {
+                success: 'bg-pantone-green text-white border-emerald-700',
+                alert: 'bg-pantone-alert text-white border-red-800',
+                info: 'bg-pantone-blue text-white border-blue-900'
+            };
+            const icons = {
+                success: 'fa-circle-check',
+                alert: 'fa-triangle-exclamation',
+                info: 'fa-circle-info'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `${colors[type] || colors.info} border rounded-xl p-3.5 shadow-xl flex items-start gap-3 pointer-events-auto transition-all duration-300`;
+            toast.innerHTML = `
+                <i class="fa-solid ${icons[type] || icons.info} mt-0.5 text-base"></i>
+                <div class="flex-1 text-xs">
+                    <div class="font-bold">${title}</div>
+                    <div class="opacity-95 mt-0.5">${message}</div>
+                </div>
+            `;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 4000);
+        }
+
+        // --- 4. PAGE 1: PHOTO UPLOAD, OCR EXTRACTION FIRST & BACKGROUND COMPRESSION/SAVE ---
+        async function handlePhotoUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const statusBadge = document.getElementById('ocrStatusBadge');
+            document.getElementById('photoPlaceholder').classList.add('hidden');
+            document.getElementById('photoPreviewBox').classList.remove('hidden');
+            statusBadge.className = 'text-xs font-semibold text-pantone-blue';
+            statusBadge.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> Reading barcodes & text from full-res photo...';
+
+            try {
+                // Step 1: Read original full-resolution image & run OCR immediately
+                const originalDataUrl = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = (e) => resolve(e.target.result);
+                    reader.onerror = reject;
+                    reader.readAsDataURL(file);
+                });
+                currentUploadedDataUrl = originalDataUrl;
+                document.getElementById('photoPreviewImg').src = originalDataUrl;
+
+                let rawText = '';
+                try {
+                    if (window.Tesseract) {
+                        const result = await Tesseract.recognize(originalDataUrl, 'eng');
+                        rawText = result.data.text || '';
+                    }
+                } catch (err) {
+                    console.warn('OCR fallback triggered:', err);
+                }
+
+                // Immediately parse and show extracted MIC Lab No. & Location rows to the user
+                const cleanJpgName = file.name.replace(/\.[^/.]+$/, '') + '_compressed.jpg';
+                const { photoId, detectedDate } = parseFormOCRText(rawText, cleanJpgName);
+
+                // Step 2: Run HTML5 <canvas> compression & Google Drive upload in the background
+                compressAndSaveInBackground(file, photoId, detectedDate, cleanJpgName);
+            } catch (err) {
+                console.error('Image OCR error:', err);
+                showToast('Upload Failed', 'Unable to process the selected image.', 'alert');
+            }
+        }
+
+        function compressAndSaveInBackground(file, photoId, detectedDate, cleanJpgName) {
+            const statusBadge = document.getElementById('ocrStatusBadge');
+            if (statusBadge) {
+                statusBadge.innerHTML += ' <span class="text-[11px] text-slate-500 font-normal">(Compressing & saving in background...)</span>';
+            }
+
+            compressImageWithCanvas(file, 1200, 0.7)
+                .then(async ({ dataUrl, blob }) => {
+                    const photoEntry = uploadedPhotos.find(p => p.id === photoId);
+                    if (!photoEntry) return;
+
+                    photoEntry.src = dataUrl;
+                    if (currentUploadedPhotoId === photoId) {
+                        currentUploadedDataUrl = dataUrl;
+                        document.getElementById('photoPreviewImg').src = dataUrl;
+                    }
+                    renderPhotoThumbnails();
+
+                    if (gdriveAccessToken && gdriveFolderId && blob) {
+                        const uploadedImg = await uploadBlobToDriveFolder(blob, `${detectedDate}_${cleanJpgName}`, 'image/jpeg');
+                        if (uploadedImg && uploadedImg.id) {
+                            photoEntry.driveFileId = uploadedImg.id;
+                        }
+                        await syncDatabaseToDriveFolder(false);
+                    }
+
+                    if (statusBadge && currentUploadedPhotoId === photoId) {
+                        statusBadge.innerHTML = statusBadge.innerHTML.replace(
+                            /\s*<span class="text-\[11px\] text-slate-500 font-normal">\(Compressing &amp; saving in background\.\.\.\)<\/span>/,
+                            gdriveAccessToken && gdriveFolderId
+                                ? ' <span class="text-[11px] text-pantone-green font-normal">• Compressed & saved to Drive</span>'
+                                : ' <span class="text-[11px] text-slate-500 font-normal">• Compressed</span>'
+                        );
+                    }
+                })
+                .catch(err => {
+                    console.warn('Background compression/save error:', err);
+                });
+        }
+
+        function parseFormOCRText(text, fileName) {
+            const upper = (text || '').toUpperCase();
+
+            const isCBRU = upper.includes('CYTOTOXIC') || upper.includes('BIOLOGICS') || upper.includes('K6N') || upper.includes('KLG1') || upper.includes('ISOLATOR');
+            const detectedDept = isCBRU
+                ? 'Cytotoxic and Biologics Reconstitution Unit'
+                : 'Pharmacy Intravenous Admixture Service';
+
+            let detectedSite = isCBRU ? 'K6N' : 'F1';
+            if (upper.includes('KLG')) detectedSite = 'KLG backup site';
+            else if (upper.includes('K6N')) detectedSite = 'K6N';
+            else if (upper.includes('F1')) detectedSite = 'F1';
+
+            let detectedTestType = 'TSA settle plate';
+            if (upper.includes('ASEPTIC') || upper.includes('SYRINGE') || upper.includes('INFUSION BAG')) {
+                detectedTestType = 'Aseptic technique validation';
+            } else if (upper.includes('AIR SAMPLING')) {
+                detectedTestType = upper.includes('SDA') ? 'SDA air sampling' : 'TSA air sampling';
+            } else if (upper.includes('FINGER') || upper.includes('SURFACE') || upper.includes('CONTACT')) {
+                detectedTestType = upper.includes('SDA') ? 'SDA contact plate' : 'TSA contact plate';
+            } else if (upper.includes('SDA') && upper.includes('SETTLE')) {
+                detectedTestType = 'SDA settle plate';
+            }
+
+            let detectedDate = document.getElementById('regCollectionDate').value || document.getElementById('regReceivedDate').value || TODAY_STR;
+            const dateMatch = upper.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2}|\d{2})/);
+            if (!document.getElementById('regCollectionDate').value && dateMatch) {
+                const dd = dateMatch[1].padStart(2, '0');
+                const mm = dateMatch[2].padStart(2, '0');
+                const yyyy = dateMatch[3].length === 2 ? '20' + dateMatch[3] : dateMatch[3];
+                if (parseInt(mm, 10) >= 1 && parseInt(mm, 10) <= 12 && parseInt(dd, 10) >= 1 && parseInt(dd, 10) <= 31) {
+                    detectedDate = `${yyyy}-${mm}-${dd}`;
+                    document.getElementById('regCollectionDate').value = detectedDate;
+                }
+            }
+
+            const barcodeRegex = /\b2\d[A-Z]\d{6}(?:\(\d\))?\b/g;
+            const foundBarcodes = [...new Set(upper.match(barcodeRegex) || [])];
+
+            const defaultLocations = isCBRU
+                ? ['Isolator 1 - Left (AM)', 'Isolator 1 - Right (AM)', 'Isolator 2 - Left (AM)', 'Isolator 2 - Right (AM)', 'Isolator 3 / LAFC - Left (AM)', 'Isolator 3 / LAFC - Right (AM)']
+                : ['LAFC 1 - Left (AM)', 'LAFC 1 - Right (AM)', 'LAFC 2 - Left (AM)', 'LAFC 2 - Right (AM)', 'LAFC 3 - Left (AM)', 'LAFC 3 - Right (AM)'];
+
+            const hasMixedTSAandSDA = upper.includes('TSA') && upper.includes('SDA');
+
+            if (detectedTestType === 'Aseptic technique validation') {
+                const kitItems = [
+                    'Syringe 1', 'Syringe 2', 'Syringe 3', 'Syringe 4', 'Syringe 5',
+                    'Vial "A"', 'Vial "B"', 'Vial "C"', 'Large Vial', 'Infusion Bag (Mini-bag)'
+                ];
+                extractedRows = kitItems.map((item, i) => ({
+                    labNo: foundBarcodes[i] || `26M391${364 + i}(${(i * 3) % 10})`,
+                    testType: 'Aseptic technique validation',
+                    location: item
+                }));
+            } else if (foundBarcodes.length > 0) {
+                extractedRows = foundBarcodes.map((code, i) => {
+                    let rowType = detectedTestType;
+                    if (hasMixedTSAandSDA) {
+                        const baseCategory = detectedTestType.includes('air') ? 'air sampling' : 'contact plate';
+                        rowType = (i % 2 === 0 ? 'TSA ' : 'SDA ') + baseCategory;
+                    }
+                    return {
+                        labNo: code,
+                        testType: rowType,
+                        location: defaultLocations[i] || `Location ${i + 1}`
+                    };
+                });
+            } else {
+                extractedRows = [
+                    { labNo: '', testType: detectedTestType, location: defaultLocations[0] }
+                ];
+            }
+
+            document.getElementById('extSamplingDate').value = detectedDate;
+            document.getElementById('extDept').value = detectedDept;
+            document.getElementById('extSite').value = detectedSite;
+            document.getElementById('extTestType').value = detectedTestType;
+            updateExtractedIncubationPreview();
+            renderExtractedRows();
+
+            document.getElementById('extractedPreviewCard').classList.remove('hidden');
+            const statusBadge = document.getElementById('ocrStatusBadge');
+            statusBadge.className = 'text-xs font-semibold text-pantone-green';
+            statusBadge.innerHTML = `<i class="fa-solid fa-circle-check mr-1"></i> Extracted ${foundBarcodes.length} MIC label(s)`;
+
+            const newPhotoId = 'IMG-' + Date.now();
+            currentUploadedPhotoId = newPhotoId;
+
+            uploadedPhotos.unshift({
+                id: newPhotoId,
+                date: detectedDate,
+                receivedDate: document.getElementById('regReceivedDate').value || TODAY_STR,
+                dept: detectedDept,
+                name: fileName,
+                src: currentUploadedDataUrl,
+                driveFileId: null
+            });
+            renderPhotoThumbnails();
+
+            showToast(
+                'Photo Data Extracted',
+                foundBarcodes.length > 0
+                    ? `Extracted ${foundBarcodes.length} MIC Lab No(s) for ${detectedSite}. Compressing & saving in background...`
+                    : 'Form attached. Please verify or type the MIC Lab No(s) below.',
+                foundBarcodes.length > 0 ? 'success' : 'info'
+            );
+
+            return { photoId: newPhotoId, detectedDate };
+        }
+
+        function clearCurrentPhotoUpload() {
+            if (currentUploadedPhotoId) {
+                uploadedPhotos = uploadedPhotos.filter(p => p.id !== currentUploadedPhotoId);
+                currentUploadedPhotoId = null;
+                renderPhotoThumbnails();
+            }
+            currentUploadedDataUrl = null;
+            extractedRows = [];
+            document.getElementById('extractedPreviewCard').classList.add('hidden');
+            document.getElementById('photoPreviewBox').classList.add('hidden');
+            document.getElementById('photoPlaceholder').classList.remove('hidden');
+            document.getElementById('formPhotoInput').value = '';
+            showToast('Photo Deleted', 'Wrongly uploaded photo has been removed.', 'info');
+        }
+
+        function deleteUploadedPhoto(photoId, event) {
+            if (event) event.stopPropagation();
+            uploadedPhotos = uploadedPhotos.filter(p => p.id !== photoId);
+            if (currentUploadedPhotoId === photoId) {
+                currentUploadedPhotoId = null;
+                currentUploadedDataUrl = null;
+                extractedRows = [];
+                document.getElementById('extractedPreviewCard').classList.add('hidden');
+                document.getElementById('photoPreviewBox').classList.add('hidden');
+                document.getElementById('photoPlaceholder').classList.remove('hidden');
+                document.getElementById('formPhotoInput').value = '';
+            }
+            renderPhotoThumbnails();
+            showToast('Photo Removed', 'Uploaded form photo deleted.', 'info');
+        }
+
+        function renderExtractedRows() {
+            const list = document.getElementById('extractedRowsList');
+            const defaultType = document.getElementById('extTestType')?.value || 'TSA settle plate';
+            document.getElementById('extractedCountBadge').textContent = `${extractedRows.length} Sample(s)`;
+
+            const testOptions = [
+                'TSA settle plate',
+                'SDA settle plate',
+                'TSA contact plate',
+                'TSA air sampling',
+                'SDA contact plate',
+                'SDA air sampling',
+                'Aseptic technique validation'
+            ];
+
+            list.innerHTML = extractedRows.map((row, idx) => {
+                const currentRowType = row.testType || defaultType;
+                const optionsHtml = testOptions.map(opt =>
+                    `<option value="${opt}" ${currentRowType === opt ? 'selected' : ''}>${opt}</option>`
+                ).join('');
+
+                return `
+                    <div class="grid grid-cols-12 gap-1 items-center bg-white p-1.5 rounded-lg border border-slate-200">
+                        <input type="text" value="${row.labNo}" onchange="extractedRows[${idx}].labNo = this.value.trim().toUpperCase()"
+                            placeholder="MIC Lab No." class="col-span-4 rounded border border-slate-300 px-1.5 py-1 text-[11px] font-mono uppercase">
+                        <select onchange="extractedRows[${idx}].testType = this.value; updateRowIncubationHint();"
+                            class="col-span-4 rounded border border-slate-300 px-1 py-1 text-[11px] bg-slate-50 font-medium text-pantone-blue">
+                            ${optionsHtml}
+                        </select>
+                        <input type="text" value="${row.location}" onchange="extractedRows[${idx}].location = this.value.trim()"
+                            placeholder="Location" class="col-span-3 rounded border border-slate-300 px-1.5 py-1 text-[11px]">
+                        <button type="button" onclick="removeExtractedRow(${idx})" class="col-span-1 text-slate-400 hover:text-pantone-alert text-center">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function updateRowIncubationHint() {
+            const receivedDate = document.getElementById('regReceivedDate').value || TODAY_STR;
+            const uniqueTypes = [...new Set(extractedRows.map(r => r.testType).filter(Boolean))];
+            if (uniqueTypes.length > 1) {
+                document.getElementById('extIncTempText').textContent = 'Mixed Protocols (Per Row)';
+                document.getElementById('extIncStart').textContent = receivedDate;
+                document.getElementById('extIncTransfer').textContent = 'Auto per row';
+                document.getElementById('extIncEnd').textContent = 'Auto per row';
+            } else if (uniqueTypes.length === 1) {
+                document.getElementById('extTestType').value = uniqueTypes[0];
+                updateExtractedIncubationPreview();
+            }
+        }
+
+        function addEmptyExtractedRow() {
+            const defaultType = document.getElementById('extTestType')?.value || 'TSA settle plate';
+            extractedRows.push({ labNo: '', testType: defaultType, location: '' });
+            renderExtractedRows();
+        }
+
+        function removeExtractedRow(idx) {
+            extractedRows.splice(idx, 1);
+            renderExtractedRows();
+        }
+
+        function saveExtractedSamples() {
+            const staff = document.getElementById('regStaff').value.trim();
+            const collectionDate = document.getElementById('regCollectionDate').value;
+            const receivedDate = document.getElementById('regReceivedDate').value;
+            const samplingDate = document.getElementById('extSamplingDate').value || collectionDate || receivedDate;
+            const dept = document.getElementById('extDept').value;
+            const site = document.getElementById('extSite').value;
+            const fallbackTestType = document.getElementById('extTestType').value;
+
+            if (!staff) {
+                showToast('Lab Staff Name Required', 'Please enter your Lab Staff Name before saving.', 'alert');
+                document.getElementById('regStaff').focus();
+                return;
+            }
+            if (!collectionDate) {
+                showToast('Collection Date Required', 'Please select the Collection Date.', 'alert');
+                document.getElementById('regCollectionDate').focus();
+                return;
+            }
+            if (!receivedDate) {
+                showToast('Date Received Required', 'Please select the Date Test Received.', 'alert');
+                return;
+            }
+
+            const validRows = extractedRows.filter(r => r.labNo.trim() !== '');
+            if (validRows.length === 0) {
+                showToast('No MIC Lab No.', 'Please ensure at least one MIC Lab No. is filled in.', 'alert');
+                return;
+            }
+
+            validRows.forEach((row, idx) => {
+                const rowTestType = row.testType || fallbackTestType;
+                const agar = rowTestType === 'Aseptic technique validation'
+                    ? 'Broth/Media Fill'
+                    : (rowTestType.startsWith('TSA') ? 'TSA' : 'SDA');
+                const sched = getIncubationSchedule(rowTestType, receivedDate);
+
+                samplesDB.unshift({
+                    id: 'S-' + Date.now() + '-' + idx,
+                    date: samplingDate,
+                    receivedDate: receivedDate,
+                    incTemp: sched.tempProtocol,
+                    incStart: sched.startDate,
+                    incTransfer: sched.transferDate,
+                    incEnd: sched.endDate,
+                    labNo: row.labNo.toUpperCase(),
+                    dept,
+                    site,
+                    testType: rowTestType,
+                    agar,
+                    location: row.location || `Sample ${idx + 1}`,
+                    regStaff: staff,
+                    status: 'INCUBATING',
+                    reading: rowTestType === 'Aseptic technique validation' ? 'Pending (14d @ 32.5°C)' : `Pending (${sched.tempProtocol})`,
+                    resultDate: '',
+                    resultStaff: '',
+                    organism: '',
+                    phonedTo: '',
+                    phonedTime: '',
+                    comments: ''
+                });
+            });
+
+            extractedRows = [];
+            currentUploadedPhotoId = null;
+            currentUploadedDataUrl = null;
+            document.getElementById('extractedPreviewCard').classList.add('hidden');
+            document.getElementById('photoPreviewBox').classList.add('hidden');
+            document.getElementById('photoPlaceholder').classList.remove('hidden');
+            document.getElementById('formPhotoInput').value = '';
+
+            renderRegistrationTable();
+            renderResultsTable();
+            renderManagementView();
+            syncDatabaseToDriveFolder(false);
+            showToast('Samples Registered', `Saved ${validRows.length} sample(s) for ${site} by ${staff}.`, 'success');
+        }
+
+        function renderPhotoThumbnails() {
+            const list = document.getElementById('photoThumbnailsList');
+            const filterDate = document.getElementById('photoRetrieveDate')?.value || '';
+            const filteredPhotos = filterDate
+                ? uploadedPhotos.filter(p => p.date === filterDate || p.receivedDate === filterDate)
+                : uploadedPhotos;
+
+            if (filteredPhotos.length === 0) {
+                list.innerHTML = `<span class="text-xs text-slate-500 italic">${filterDate ? `No form photos found for ${filterDate}.` : 'No form photos uploaded yet.'}</span>`;
+                return;
+            }
+            list.innerHTML = filteredPhotos.map(p => `
+                <div class="flex items-center gap-2 bg-white border border-blue-200 hover:border-pantone-blue px-2.5 py-1.5 rounded-xl shadow-sm transition shrink-0">
+                    <button type="button" onclick="openPhotoViewer('${p.id}')" class="flex items-center gap-2 text-left">
+                        <img src="${p.src}" class="w-8 h-8 rounded object-cover border border-slate-200">
+                        <div>
+                            <div class="text-xs font-bold text-pantone-blue">${p.date}</div>
+                            <div class="text-[10px] text-slate-500">${p.dept.includes('Intravenous') ? 'PIVAS' : 'CBRU'} • View</div>
+                        </div>
+                    </button>
+                    <button type="button" onclick="deleteUploadedPhoto('${p.id}', event)" title="Delete this photo" class="ml-1 text-slate-400 hover:text-pantone-alert p-1 rounded transition">
+                        <i class="fa-solid fa-trash-can text-xs"></i>
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function openPhotoViewer(photoId) {
+            const photo = uploadedPhotos.find(p => p.id === photoId);
+            if (!photo) return;
+            document.getElementById('photoViewerTitle').textContent = `${photo.name} — Collected: ${photo.date} (${photo.dept})`;
+            document.getElementById('photoViewerFullImg').src = photo.src;
+            document.getElementById('photoViewerModal').classList.remove('hidden');
+        }
+
+        function openEditRegModal(id) {
+            const sample = samplesDB.find(s => s.id === id);
+            if (!sample) return;
+
+            document.getElementById('editRegId').value = sample.id;
+            document.getElementById('editRegLabNo').value = sample.labNo;
+            document.getElementById('editRegStaff').value = sample.regStaff;
+            document.getElementById('editRegCollectionDate').value = sample.date;
+            document.getElementById('editRegReceivedDate').value = sample.receivedDate || sample.date;
+            document.getElementById('editRegDept').value = sample.dept;
+            document.getElementById('editRegSite').value = sample.site || 'F1';
+            document.getElementById('editRegTestType').value = sample.testType;
+            document.getElementById('editRegLocation').value = sample.location;
+
+            document.getElementById('editRegModal').classList.remove('hidden');
+        }
+
+        function closeEditRegModal() {
+            document.getElementById('editRegModal').classList.add('hidden');
+        }
+
+        function saveEditedRegSample(event) {
+            event.preventDefault();
+            const id = document.getElementById('editRegId').value;
+            const sample = samplesDB.find(s => s.id === id);
+            if (!sample) return;
+
+            const newTestType = document.getElementById('editRegTestType').value;
+            const newReceivedDate = document.getElementById('editRegReceivedDate').value;
+            const sched = getIncubationSchedule(newTestType, newReceivedDate);
+
+            sample.labNo = document.getElementById('editRegLabNo').value.trim().toUpperCase();
+            sample.regStaff = document.getElementById('editRegStaff').value.trim();
+            sample.date = document.getElementById('editRegCollectionDate').value;
+            sample.receivedDate = newReceivedDate;
+            sample.dept = document.getElementById('editRegDept').value;
+            sample.site = document.getElementById('editRegSite').value;
+            sample.testType = newTestType;
+            sample.location = document.getElementById('editRegLocation').value.trim();
+            sample.agar = newTestType === 'Aseptic technique validation'
+                ? 'Broth/Media Fill'
+                : (newTestType.startsWith('TSA') ? 'TSA' : 'SDA');
+            sample.incTemp = sched.tempProtocol;
+            sample.incStart = sched.startDate;
+            sample.incTransfer = sched.transferDate;
+            sample.incEnd = sched.endDate;
+
+            if (sample.status === 'INCUBATING') {
+                sample.reading = newTestType === 'Aseptic technique validation'
+                    ? 'Pending (14d @ 32.5°C)'
+                    : `Pending (${sched.tempProtocol})`;
+            }
+
+            closeEditRegModal();
+            renderRegistrationTable();
+            renderResultsTable();
+            renderManagementView();
+            syncDatabaseToDriveFolder(false);
+            showToast('Sample Updated', `Updated registration details for ${sample.labNo}.`, 'success');
+        }
+
+        function deleteSample(id) {
+            samplesDB = samplesDB.filter(s => s.id !== id);
+            renderRegistrationTable();
+            renderResultsTable();
+            renderManagementView();
+            syncDatabaseToDriveFolder(false);
+            showToast('Record Removed', 'Sample entry deleted from database.', 'info');
+        }
+
+        function renderRegistrationTable() {
+            const filterDate = document.getElementById('filterRegDate').value;
+            const tbody = document.getElementById('registrationTableBody');
+
+            const filtered = filterDate ? samplesDB.filter(s => s.date === filterDate) : samplesDB;
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-400 text-sm">No registered samples found for this filter.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(s => {
+                const isPositive = s.status === 'POSITIVE';
+                const sched = s.incTemp
+                    ? { tempProtocol: s.incTemp, startDate: s.incStart, transferDate: s.incTransfer, endDate: s.incEnd }
+                    : getIncubationSchedule(s.testType, s.receivedDate || s.date);
+
+                const agarBadge = s.agar === 'TSA'
+                    ? `<span class="bg-pantone-blueLight text-pantone-blue font-bold text-[11px] px-2 py-0.5 rounded">TSA</span>`
+                    : s.agar === 'SDA'
+                        ? `<span class="bg-pantone-yellowLight text-pantone-yellowDark font-bold text-[11px] px-2 py-0.5 rounded">SDA</span>`
+                        : `<span class="bg-pantone-greenLight text-pantone-green font-bold text-[11px] px-2 py-0.5 rounded">ASEPTIC</span>`;
+
+                return `
+                    <tr class="${isPositive ? 'bg-pantone-alertLight' : 'hover:bg-slate-50'} transition">
+                        <td class="py-3 px-4">
+                            <div class="font-mono font-bold text-xs ${isPositive ? 'text-pantone-alert' : 'text-pantone-blue'}">${s.labNo}</div>
+                            <div class="text-[11px] text-slate-600">Collected: ${s.date}</div>
+                            <div class="text-[10px] text-pantone-green font-medium">Received: ${s.receivedDate || s.date}</div>
+                        </td>
+                        <td class="py-3 px-4">
+                            <div class="text-xs font-semibold text-slate-800">${s.location}</div>
+                            <div class="text-[11px] text-slate-500">
+                                ${s.dept.includes('Intravenous') ? 'PIVAS' : 'CBRU'} • <span class="font-bold text-pantone-blue">${s.site || 'F1'}</span>
+                            </div>
+                        </td>
+                        <td class="py-3 px-4">
+                            <div class="flex items-center gap-1.5">
+                                ${agarBadge}
+                                <span class="text-xs font-semibold text-slate-700 capitalize">${s.testType}</span>
+                            </div>
+                            <div class="text-[11px] font-medium text-pantone-blue mt-0.5">
+                                <i class="fa-solid fa-temperature-half mr-1"></i>${sched.tempProtocol}
+                            </div>
+                            <div class="text-[10px] text-slate-600 mt-0.5 space-x-1.5">
+                                <span><strong>START:</strong> ${sched.startDate}</span>
+                                ${sched.transferDate && sched.transferDate !== 'N/A' ? `<span>• <strong>TRANSFER:</strong> ${sched.transferDate}</span>` : ''}
+                                <span>• <strong>END:</strong> ${sched.endDate}</span>
+                            </div>
+                        </td>
+                        <td class="py-3 px-4 text-xs font-medium text-slate-700">${s.regStaff}</td>
+                        <td class="py-3 px-4 text-right whitespace-nowrap">
+                            <button onclick="openEditRegModal('${s.id}')" title="Edit sample data" class="text-pantone-blue hover:bg-pantone-blueLight p-1.5 rounded-lg transition mr-1">
+                                <i class="fa-solid fa-pen-to-square"></i>
+                            </button>
+                            <button onclick="deleteSample('${s.id}')" title="Delete entry" class="text-slate-400 hover:text-pantone-alert p-1.5 rounded-lg transition">
+                                <i class="fa-solid fa-trash-can"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // --- BUILD FORM HTML FOR A SINGLE DEPARTMENT (PIVAS or CBRU) ---
+        function buildDepartmentFormHtml(records, isCBRU, staffName, displayDate) {
+            const siteName = records[0]?.site || (isCBRU ? 'K6N' : 'F1 TPN');
+            const deptTitle = isCBRU
+                ? 'Cytotoxic and Biologics Reconstitution Unit'
+                : 'Pharmacy Intravenous Admixture Service';
+
+            const findSlot = (locKey, sessionKey) => {
+                return records.find(r => {
+                    const loc = r.location.toLowerCase();
+                    const matchesLoc = loc.includes(locKey.toLowerCase());
+                    if (!sessionKey) return matchesLoc;
+                    return matchesLoc && loc.includes(sessionKey.toLowerCase());
+                });
+            };
+
+            const formatReading = (rec) => {
+                if (!rec) return '';
+                if (rec.status === 'INCUBATING') return 'Pending';
+                const numMatch = String(rec.reading).match(/^\d+/);
+                return numMatch ? numMatch[0] : rec.reading;
+            };
+
+            const cellStyle = (rec, isGreyIfEmpty = true) => {
+                if (!rec) {
+                    return isGreyIfEmpty
+                        ? 'border:1px solid #000; padding:5px; text-align:center; background-color:#7F7F7F;'
+                        : 'border:1px solid #000; padding:5px; text-align:center;';
+                }
+                if (rec.status === 'POSITIVE') {
+                    return 'border:1px solid #000; padding:5px; text-align:center; background-color:#FEE2E2; color:#DC2626; font-weight:bold;';
+                }
+                return 'border:1px solid #000; padding:5px; text-align:center; font-weight:bold;';
+            };
+
+            const buildComment = (amRec, pmRec) => {
+                const notes = [];
+                [amRec, pmRec].forEach(r => {
+                    if (!r) return;
+                    if (r.status === 'POSITIVE') {
+                        notes.push(`POSITIVE (${r.reading}) - Phoned ${r.phonedTo} @ ${r.phonedTime}`);
+                    } else if (r.comments) {
+                        notes.push(r.comments);
+                    }
+                });
+                return notes.join('; ');
+            };
+
+            const sessionalUnits = isCBRU
+                ? ['Isolator 1', 'Isolator 2', 'Isolator 3 / LAFC']
+                : ['LAFC 1', 'LAFC 2', 'LAFC 3'];
+
+            const sessionalRowsHtml = sessionalUnits.map(unit => {
+                const leftAM = findSlot(`${unit} - Left`, '(AM)') || findSlot(`${unit} - Left`, '');
+                const leftPM = findSlot(`${unit} - Left`, '(PM)');
+                const rightAM = findSlot(`${unit} - Right`, '(AM)') || findSlot(`${unit} - Right`, '');
+                const rightPM = findSlot(`${unit} - Right`, '(PM)');
+
+                const leftComment = buildComment(leftAM, leftPM);
+                const rightComment = buildComment(rightAM, rightPM);
+
+                return `
+                    <tr>
+                        <td rowspan="2" style="border:1px solid #000; padding:6px; vertical-align:top; width:13%;">${unit}</td>
+                        <td style="border:1px solid #000; padding:6px; width:9%;">Left</td>
+                        <td style="${cellStyle(leftAM)} width:13%;">${formatReading(leftAM)}</td>
+                        <td style="${cellStyle(leftAM)} width:17%;">${leftAM ? leftAM.labNo : ''}</td>
+                        <td style="${cellStyle(leftPM)} width:13%;">${formatReading(leftPM)}</td>
+                        <td style="${cellStyle(leftPM)} width:17%;">${leftPM ? leftPM.labNo : ''}</td>
+                        <td style="border:1px solid #000; padding:6px; width:18%; ${leftAM?.status === 'POSITIVE' || leftPM?.status === 'POSITIVE' ? 'color:#DC2626; font-weight:bold;' : ''}">${leftComment}</td>
+                    </tr>
+                    <tr>
+                        <td style="border:1px solid #000; padding:6px;">Right</td>
+                        <td style="${cellStyle(rightAM)}">${formatReading(rightAM)}</td>
+                        <td style="${cellStyle(rightAM)}">${rightAM ? rightAM.labNo : ''}</td>
+                        <td style="${cellStyle(rightPM)}">${formatReading(rightPM)}</td>
+                        <td style="${cellStyle(rightPM)}">${rightPM ? rightPM.labNo : ''}</td>
+                        <td style="border:1px solid #000; padding:6px; ${rightAM?.status === 'POSITIVE' || rightPM?.status === 'POSITIVE' ? 'color:#DC2626; font-weight:bold;' : ''}">${rightComment}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            const weeklyItems = [
+                { group: 'Clean room', rowspan: 3, sub: 'Trolley 1', key: 'Trolley 1' },
+                { group: '', rowspan: 0, sub: 'Trolley 2', key: 'Trolley 2' },
+                { group: '', rowspan: 0, sub: 'Trolley 3', key: 'Trolley 3' },
+                { group: 'Transfer hatch', rowspan: 2, sub: 'IN', key: 'Transfer hatch - IN' },
+                { group: '', rowspan: 0, sub: 'OUT', key: 'Transfer hatch - OUT' },
+                { group: '2nd changing room', rowspan: 2, sub: 'Clean side', key: 'Clean side' },
+                { group: '', rowspan: 0, sub: 'Dirty side', key: 'Dirty side' }
+            ];
+
+            const weeklyRowsHtml = weeklyItems.map(w => {
+                const rec = findSlot(w.key, '');
+                const groupCell = w.rowspan > 0
+                    ? `<td rowspan="${w.rowspan}" style="border:1px solid #000; padding:6px; vertical-align:top; width:20%;">${w.group}</td>`
+                    : '';
+                return `
+                    <tr>
+                        ${groupCell}
+                        <td style="border:1px solid #000; padding:6px; width:18%;">${w.sub}</td>
+                        <td style="border:1px solid #000; padding:6px; width:10%;">TSA:</td>
+                        <td style="${cellStyle(rec)} width:14%;">${formatReading(rec)}</td>
+                        <td style="${cellStyle(rec)} width:18%;">${rec ? rec.labNo : ''}</td>
+                        <td style="${cellStyle(rec)} width:20%; text-align:left;">${buildComment(rec, null)}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            const extraRecords = records.filter(r => r.testType !== 'TSA settle plate');
+            const extraSectionHtml = extraRecords.length > 0 ? `
+                <p style="font-weight:bold; font-size:10.5pt; margin-top:14px; margin-bottom:4px;">Additional Microbiological Monitoring / Aseptic Validation Records</p>
+                <table style="width:100%; border-collapse:collapse; font-size:9.5pt;">
+                    <thead>
+                        <tr style="background-color:#E5E7EB;">
+                            <th style="border:1px solid #000; padding:5px;">Location / Item</th>
+                            <th style="border:1px solid #000; padding:5px;">Test Type</th>
+                            <th style="border:1px solid #000; padding:5px;">Result</th>
+                            <th style="border:1px solid #000; padding:5px;">Lab No.</th>
+                            <th style="border:1px solid #000; padding:5px;">Comments / Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${extraRecords.map(er => `
+                            <tr style="${er.status === 'POSITIVE' ? 'background-color:#FEE2E2; color:#DC2626; font-weight:bold;' : ''}">
+                                <td style="border:1px solid #000; padding:5px;">${er.location}</td>
+                                <td style="border:1px solid #000; padding:5px;">${er.testType}</td>
+                                <td style="border:1px solid #000; padding:5px; text-align:center;">${er.reading}</td>
+                                <td style="border:1px solid #000; padding:5px; text-align:center;">${er.labNo}</td>
+                                <td style="border:1px solid #000; padding:5px;">${buildComment(er, null)}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            ` : '';
+
+            return `
+                <div style="font-family: Arial, Helvetica, sans-serif; font-size: 10pt; color: #000; padding: 12px; background: #fff;">
+                    <div style="text-align:center; margin-bottom:10px;">
+                        <div style="font-size:12pt; font-weight:bold;">Microbiological Monitoring Result Form</div>
+                        <div style="font-size:11pt; font-weight:bold;">(Settle Plate Sampling for ${siteName})</div>
+                        <div style="font-size:10.5pt; margin-top:2px;">${deptTitle}, Department of Pharmacy, QMH</div>
+                    </div>
+
+                    <p style="font-weight:bold; font-size:10.5pt; margin-bottom:4px;">Sessional sampling</p>
+                    <table style="border:none; width:100%; border-collapse:collapse; margin-bottom:4px; font-size:9.5pt;">
+                        <tr>
+                            <td style="border:none; width:35%;">(4 hours per AM session, 2 hours per PM session)</td>
+                            <td style="border:none; width:35%;">Date of sampling: <strong>${displayDate}</strong></td>
+                            <td style="border:none; width:30%; text-align:right;">Mon/Tue/Wed/Thu/Fri/Sat/PH</td>
+                        </tr>
+                    </table>
+
+                    <table style="width:100%; border-collapse:collapse; font-size:9.5pt;">
+                        <thead>
+                            <tr style="background-color:#F3F4F6;">
+                                <th style="border:1px solid #000; padding:6px; text-align:left;">Location</th>
+                                <th style="border:1px solid #000; padding:6px; text-align:left;">TSA</th>
+                                <th style="border:1px solid #000; padding:6px; text-align:center;">AM (CFU/m&sup3;)</th>
+                                <th style="border:1px solid #000; padding:6px; text-align:center;">Lab No.</th>
+                                <th style="border:1px solid #000; padding:6px; text-align:center;">PM (CFU/m&sup3;)</th>
+                                <th style="border:1px solid #000; padding:6px; text-align:center;">Lab No.</th>
+                                <th style="border:1px solid #000; padding:6px; text-align:left;">Comment/Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${sessionalRowsHtml}
+                        </tbody>
+                    </table>
+
+                    ${!isCBRU ? `
+                        <p style="font-weight:bold; font-size:10.5pt; margin-top:14px; margin-bottom:4px;">Weekly sampling</p>
+                        <p style="font-size:9.5pt; margin-top:0; margin-bottom:6px;">Date of sampling (for Wed use, the next day if Wed is PH): <strong>${displayDate}</strong></p>
+                        <table style="width:100%; border-collapse:collapse; font-size:9.5pt;">
+                            <thead>
+                                <tr style="background-color:#F3F4F6;">
+                                    <th colspan="3" style="border:1px solid #000; padding:6px; text-align:left;">Location</th>
+                                    <th style="border:1px solid #000; padding:6px; text-align:center;">CFU/m&sup3;</th>
+                                    <th style="border:1px solid #000; padding:6px; text-align:center;">Lab No.</th>
+                                    <th style="border:1px solid #000; padding:6px; text-align:left;">Comments/Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${weeklyRowsHtml}
+                            </tbody>
+                        </table>
+                    ` : ''}
+
+                    ${extraSectionHtml}
+
+                    <p style="font-size:8.5pt; margin-top:12px; margin-bottom:14px;">
+                        <strong>Remarks:</strong> -TSA - Tryptone Soya Agar &nbsp;&nbsp;&nbsp;
+                        <strong>Incubation conditions:</strong> TSA incubated for 2 days at 32.5 &plusmn; 2.5&deg;C followed by 3 days at 22.5 &plusmn; 2.5&deg;C.
+                    </p>
+
+                    <table style="border:none; width:100%; border-collapse:collapse; font-size:9.5pt; margin-top:10px;">
+                        <tr>
+                            <td style="border:none; width:50%;">Prepared by: <u>&nbsp;&nbsp;${staffName}&nbsp;&nbsp;</u> (Date: <u>&nbsp;&nbsp;${TODAY_STR.split('-').reverse().join('/')}&nbsp;&nbsp;</u>)</td>
+                            <td style="border:none; width:50%;">Verified by: ______________________ (Date: ______________)</td>
+                        </tr>
+                    </table>
+                </div>
+            `;
+        }
+
+        // --- EXPORT SEPARATE REPORTS FOR PIVAS AND CBRU (PDF OR .DOC) ---
+        async function exportDepartmentReports(format = 'pdf') {
+            const fDateFrom = document.getElementById('resultFilterDateFrom').value;
+            const fDateTo = document.getElementById('resultFilterDateTo').value;
+            const fDept = document.getElementById('resultFilterDept').value;
+            const fStatus = document.getElementById('resultFilterStatus').value;
+            const staff = document.getElementById('regStaff')?.value.trim() || 'Lab Staff';
+
+            const baseFiltered = samplesDB.filter(s => {
+                if (fDateFrom && s.date < fDateFrom) return false;
+                if (fDateTo && s.date > fDateTo) return false;
+                if (fStatus !== 'ALL' && s.status !== fStatus) return false;
+                return true;
+            });
+
+            const pivasRecords = baseFiltered.filter(s => s.dept.includes('Intravenous'));
+            const cbruRecords = baseFiltered.filter(s => s.dept.includes('Cytotoxic'));
+
+            const jobs = [];
+            if ((fDept === 'ALL' || fDept.includes('Intravenous')) && pivasRecords.length > 0) {
+                jobs.push({ code: 'PIVAS', isCBRU: false, records: pivasRecords });
+            }
+            if ((fDept === 'ALL' || fDept.includes('Cytotoxic')) && cbruRecords.length > 0) {
+                jobs.push({ code: 'CBRU', isCBRU: true, records: cbruRecords });
+            }
+
+            if (jobs.length === 0) {
+                showToast('Nothing to Export', 'No PIVAS or CBRU records match your current filter.', 'alert');
+                return;
+            }
+
+            const dateTag = fDateFrom && fDateTo && fDateFrom !== fDateTo
+                ? `${fDateFrom}_to_${fDateTo}`
+                : (fDateFrom || fDateTo || TODAY_STR);
+            const displayDate = fDateFrom && fDateTo && fDateFrom !== fDateTo
+                ? `${fDateFrom.split('-').reverse().join('/')} - ${fDateTo.split('-').reverse().join('/')}`
+                : (fDateFrom || fDateTo || TODAY_STR).split('-').reverse().join('/');
+
+            let driveUploadedCount = 0;
+
+            for (const job of jobs) {
+                const bodyHtml = buildDepartmentFormHtml(job.records, job.isCBRU, staff, displayDate);
+                const fileBase = `Microbiological_Monitoring_Result_Form_${job.code}_${dateTag}`;
+
+                if (format === 'doc') {
+                    const docHtml = `
+                        <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+                        <head><meta charset='utf-8'><title>${job.code} Result Form</title></head>
+                        <body>${bodyHtml}</body>
+                        </html>
+                    `;
+                    const blob = new Blob(['\ufeff', docHtml], { type: 'application/msword' });
+                    if (gdriveAccessToken && gdriveFolderId) {
+                        const res = await uploadBlobToDriveFolder(blob, `${fileBase}.doc`, 'application/msword');
+                        if (res && res.id) driveUploadedCount++;
+                    }
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = `${fileBase}.doc`;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    URL.revokeObjectURL(url);
+                } else {
+                    const tempContainer = document.createElement('div');
+                    tempContainer.style.position = 'fixed';
+                    tempContainer.style.left = '-9999px';
+                    tempContainer.style.top = '0';
+                    tempContainer.style.width = '794px';
+                    tempContainer.innerHTML = bodyHtml;
+                    document.body.appendChild(tempContainer);
+
+                    if (window.html2pdf) {
+                        const pdfOptions = {
+                            margin: 8,
+                            filename: `${fileBase}.pdf`,
+                            image: { type: 'jpeg', quality: 0.98 },
+                            html2canvas: { scale: 2, useCORS: true },
+                            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+                        };
+                        const worker = html2pdf().set(pdfOptions).from(tempContainer.firstElementChild);
+                        if (gdriveAccessToken && gdriveFolderId) {
+                            const pdfBlob = await worker.outputPdf('blob');
+                            const res = await uploadBlobToDriveFolder(pdfBlob, `${fileBase}.pdf`, 'application/pdf');
+                            if (res && res.id) driveUploadedCount++;
+                        }
+                        await worker.save();
+                    }
+                    document.body.removeChild(tempContainer);
+                }
+
+                // Slight pause so browsers don't block multiple downloads
+                await new Promise(r => setTimeout(r, 250));
+            }
+
+            const exportedNames = jobs.map(j => `${j.code} (${j.records.length})`).join(' & ');
+            const driveSuffix = driveUploadedCount > 0
+                ? ` Also saved ${driveUploadedCount} file(s) to Google Drive folder "${GDRIVE_FOLDER_NAME}".`
+                : '';
+            showToast(
+                `${format.toUpperCase()} Reports Exported`,
+                `Exported separate ${format.toUpperCase()} files for ${exportedNames}.${driveSuffix}`,
+                'success'
+            );
+        }
+
+        // --- 5. PAGE 2: INCUBATION RESULTS & RED POSITIVE ALERTS ---
+        function renderResultsTable() {
+            const fDateFrom = document.getElementById('resultFilterDateFrom').value;
+            const fDateTo = document.getElementById('resultFilterDateTo').value;
+            const fDept = document.getElementById('resultFilterDept').value;
+            const fStatus = document.getElementById('resultFilterStatus').value;
+
+            const allPositives = samplesDB.filter(s => s.status === 'POSITIVE');
+            const banner = document.getElementById('positiveAlertBanner');
+            const navBadge = document.getElementById('navPositiveBadge');
+
+            if (allPositives.length > 0) {
+                banner.classList.remove('hidden');
+                document.getElementById('positiveAlertCount').textContent = `${allPositives.length} Active Positive(s)`;
+                navBadge.classList.remove('hidden');
+                navBadge.textContent = allPositives.length;
+            } else {
+                banner.classList.add('hidden');
+                navBadge.classList.add('hidden');
+            }
+
+            const filtered = samplesDB.filter(s => {
+                if (fDateFrom && s.date < fDateFrom) return false;
+                if (fDateTo && s.date > fDateTo) return false;
+                if (fDept !== 'ALL' && s.dept !== fDept) return false;
+                if (fStatus !== 'ALL' && s.status !== fStatus) return false;
+                return true;
+            });
+
+            const tbody = document.getElementById('resultsTableBody');
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-slate-400 text-sm">No samples match the current filter criteria.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(s => {
+                const isPos = s.status === 'POSITIVE';
+                const isNeg = s.status === 'NEGATIVE';
+
+                let statusPill = '';
+                if (isPos) {
+                    statusPill = `<span class="inline-flex items-center gap-1 bg-pantone-alert text-white text-xs font-bold px-2.5 py-1 rounded-full shadow-sm"><i class="fa-solid fa-bacteria"></i> POSITIVE: ${s.reading}</span>`;
+                } else if (isNeg) {
+                    statusPill = `<span class="inline-flex items-center gap-1 bg-pantone-greenLight text-pantone-green border border-pantone-green/30 text-xs font-bold px-2.5 py-1 rounded-full"><i class="fa-solid fa-check"></i> NEGATIVE (${s.reading})</span>`;
+                } else {
+                    statusPill = `<span class="inline-flex items-center gap-1 bg-pantone-yellowLight text-pantone-yellowDark border border-pantone-yellow text-xs font-semibold px-2.5 py-1 rounded-full"><i class="fa-solid fa-hourglass-half"></i> ${s.reading}</span>`;
+                }
+
+                const defaultExt = s.dept.includes('Cytotoxic') ? 'CBRU Ext. 5760' : 'PIVS Ext. 5761';
+                const phoneInfo = isPos
+                    ? `<div class="bg-red-100 border border-red-300 rounded-lg p-2 text-xs text-red-900">
+                            <div class="font-bold"><i class="fa-solid fa-phone mr-1"></i>Phoned: ${s.phonedTo || defaultExt}</div>
+                            <div class="text-[11px]">Time: ${s.phonedTime || '—'} | Count: <strong>${s.reading}</strong></div>
+                       </div>`
+                    : `<span class="text-xs text-slate-500">${s.comments || '—'}</span>`;
+
+                return `
+                    <tr class="${isPos ? 'bg-pantone-alertLight/90 border-l-4 border-pantone-alert' : 'hover:bg-slate-50'} transition">
+                        <td class="py-3.5 px-4">
+                            <div class="font-mono font-bold text-xs ${isPos ? 'text-pantone-alert' : 'text-pantone-blue'}">${s.labNo}</div>
+                            <div class="text-[11px] text-slate-500">Sampled: ${s.date}</div>
+                        </td>
+                        <td class="py-3.5 px-4">
+                            <div class="text-xs font-bold text-slate-800">${s.location}</div>
+                            <div class="text-[11px] text-slate-500">${s.dept}</div>
+                        </td>
+                        <td class="py-3.5 px-4">
+                            <div class="text-xs font-semibold text-slate-700 capitalize">${s.testType}</div>
+                            <div class="text-[10px] text-pantone-blue">${(s.incTemp || getIncubationSchedule(s.testType, s.receivedDate || s.date).tempProtocol)} • END: ${(s.incEnd || getIncubationSchedule(s.testType, s.receivedDate || s.date).endDate)}</div>
+                        </td>
+                        <td class="py-3.5 px-4">
+                            ${statusPill}
+                            ${s.resultDate ? `<div class="text-[11px] text-slate-500 mt-1">Input Date: ${s.resultDate}</div>` : ''}
+                        </td>
+                        <td class="py-3.5 px-4">
+                            ${phoneInfo}
+                        </td>
+                        <td class="py-3.5 px-4 text-xs font-medium text-slate-700">
+                            ${s.resultStaff || '<span class="text-slate-400 italic">Awaiting final</span>'}
+                        </td>
+                        <td class="py-3.5 px-4 text-right">
+                            <button onclick="openResultModal('${s.id}')" class="${isPos ? 'bg-pantone-alert hover:bg-red-700 text-white' : 'bg-pantone-blue hover:bg-blue-900 text-white'} text-xs font-semibold px-3 py-1.5 rounded-xl shadow-sm transition">
+                                Input / Edit
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function openResultModal(id) {
+            const sample = samplesDB.find(s => s.id === id);
+            if (!sample) return;
+
+            const isCBRU = sample.dept.includes('Cytotoxic');
+            const recommendedExt = isCBRU ? 'CBRU Ext. 5760' : 'PIVS Ext. 5761';
+
+            document.getElementById('editSampleId').value = sample.id;
+            document.getElementById('modalTitle').textContent = `${sample.testType.toUpperCase()} — ${sample.location}`;
+            document.getElementById('modalSubtitle').textContent = `Lab No: ${sample.labNo} | Dept: ${sample.dept}`;
+
+            const radios = document.getElementsByName('resultStatus');
+            radios.forEach(r => r.checked = (r.value === sample.status));
+
+            document.getElementById('editReading').value = sample.status === 'INCUBATING' ? '0' : sample.reading;
+            document.getElementById('editResultDate').value = sample.resultDate || TODAY_STR;
+            document.getElementById('editPhonedTo').value = sample.phonedTo || recommendedExt;
+            document.getElementById('editPhonedTime').value = sample.phonedTime || `${TODAY_STR} 14:00`;
+            document.getElementById('editResultStaff').value = sample.resultStaff || document.getElementById('regStaff')?.value || '';
+            document.getElementById('editComments').value = sample.comments || '';
+
+            togglePositiveFields();
+            document.getElementById('resultModal').classList.remove('hidden');
+        }
+
+        function closeResultModal() {
+            document.getElementById('resultModal').classList.add('hidden');
+        }
+
+        function togglePositiveFields() {
+            const selected = document.querySelector('input[name="resultStatus"]:checked')?.value;
+            const isPos = selected === 'POSITIVE';
+            const box = document.getElementById('positiveFieldsBox');
+            const header = document.getElementById('modalHeader');
+
+            box.classList.toggle('hidden', !isPos);
+            document.getElementById('editPhonedTo').required = isPos;
+            document.getElementById('editPhonedTime').required = isPos;
+
+            if (isPos) {
+                header.classList.remove('bg-pantone-blue');
+                header.classList.add('bg-pantone-alert');
+                document.getElementById('editReadingLabel').textContent = 'Number of CFU / plate *';
+                if (document.getElementById('editReading').value === '0' || document.getElementById('editReading').value.startsWith('0 CFU')) {
+                    document.getElementById('editReading').value = '1 CFU/plate';
+                }
+            } else {
+                header.classList.remove('bg-pantone-alert');
+                header.classList.add('bg-pantone-blue');
+                document.getElementById('editReadingLabel').textContent = 'Reading (CFU / plate or Clear) *';
+                if (selected === 'NEGATIVE') {
+                    document.getElementById('editReading').value = '0 CFU/plate';
+                }
+            }
+        }
+
+        function saveResultUpdate(event) {
+            event.preventDefault();
+            const id = document.getElementById('editSampleId').value;
+            const sample = samplesDB.find(s => s.id === id);
+            if (!sample) return;
+
+            const status = document.querySelector('input[name="resultStatus"]:checked').value;
+            sample.status = status;
+            sample.reading = document.getElementById('editReading').value.trim();
+            sample.resultDate = document.getElementById('editResultDate').value;
+            sample.resultStaff = document.getElementById('editResultStaff').value.trim();
+            sample.comments = document.getElementById('editComments').value.trim();
+
+            if (status === 'POSITIVE') {
+                sample.organism = '';
+                sample.phonedTo = document.getElementById('editPhonedTo').value.trim();
+                sample.phonedTime = document.getElementById('editPhonedTime').value.trim();
+                showToast('POSITIVE GROWTH LOGGED', `Alert recorded for ${sample.labNo} (${sample.reading}). Phoned ${sample.phonedTo}.`, 'alert');
+            } else {
+                sample.organism = '';
+                sample.phonedTo = '';
+                sample.phonedTime = '';
+                showToast('Result Updated', `${sample.labNo} marked as ${status}.`, 'success');
+            }
+
+            closeResultModal();
+            renderRegistrationTable();
+            renderResultsTable();
+            renderManagementView();
+            syncDatabaseToDriveFolder(false);
+        }
+
+        function markEndOfIncubationBatch() {
+            const fDateFrom = document.getElementById('resultFilterDateFrom').value;
+            const fDateTo = document.getElementById('resultFilterDateTo').value;
+            const staff = document.getElementById('regStaff')?.value.trim() || 'Lab Staff';
+            let updatedCount = 0;
+
+            samplesDB.forEach(s => {
+                const inRange = (!fDateFrom || s.date >= fDateFrom) && (!fDateTo || s.date <= fDateTo);
+                if (s.status === 'INCUBATING' && inRange) {
+                    s.status = 'NEGATIVE';
+                    s.reading = s.testType === 'Aseptic technique validation' ? 'Clear (No Turbidity)' : '0 CFU/plate';
+                    s.resultDate = TODAY_STR;
+                    s.resultStaff = staff;
+                    s.comments = 'Final Negative at end of incubation';
+                    updatedCount++;
+                }
+            });
+
+            if (updatedCount === 0) {
+                showToast('No Incubating Samples', 'No pending samples matched the selected date range.', 'info');
+            } else {
+                renderResultsTable();
+                renderManagementView();
+                syncDatabaseToDriveFolder(false);
+                showToast('Incubation Finalized', `Marked ${updatedCount} sample(s) as Final Negative by ${staff}.`, 'success');
+            }
+        }
+
+        // --- 6. PAGE 3: MANAGEMENT STATS & MONTHLY NEGATIVE CONTROL ---
+        function addNegativeControl(event) {
+            event.preventDefault();
+            const date = document.getElementById('ncDate').value;
+            const labNo = document.getElementById('ncLabNo').value.trim().toUpperCase();
+            const media = document.getElementById('ncMedia').value;
+            const result = document.getElementById('ncResult').value;
+            const staff = document.getElementById('ncStaff').value.trim();
+
+            negativeControlsDB.unshift({
+                id: 'NC-' + Date.now(),
+                date,
+                labNo,
+                media,
+                result,
+                staff
+            });
+
+            document.getElementById('ncLabNo').value = '';
+            renderManagementView();
+            syncDatabaseToDriveFolder(false);
+            showToast('Negative Control Recorded', `${labNo} (${media}) logged as ${result}.`, result.startsWith('FAIL') ? 'alert' : 'success');
+        }
+
+        function renderManagementView() {
+            const selectedMonth = document.getElementById('mgmtMonthPicker').value || CURRENT_MONTH;
+            const monthSamples = samplesDB.filter(s => s.date.startsWith(selectedMonth));
+            const monthNCs = negativeControlsDB.filter(nc => nc.date.startsWith(selectedMonth));
+
+            const pivasSamples = monthSamples.filter(s => s.dept.includes('Intravenous'));
+            const cbruSamples = monthSamples.filter(s => s.dept.includes('Cytotoxic'));
+
+            const pivasF1 = pivasSamples.filter(s => (s.site || 'F1') === 'F1').length;
+            const pivasKLG = pivasSamples.filter(s => s.site === 'KLG backup site').length;
+
+            const cbruK6N = cbruSamples.filter(s => (s.site || 'K6N') === 'K6N').length;
+            const cbruKLG = cbruSamples.filter(s => s.site === 'KLG backup site').length;
+
+            const posCount = monthSamples.filter(s => s.status === 'POSITIVE').length;
+
+            document.getElementById('mgmtPivasTotal').textContent = pivasSamples.length;
+            document.getElementById('mgmtPivasSiteSplit').textContent = `F1: ${pivasF1} | KLG backup site: ${pivasKLG}`;
+            document.getElementById('pivasBadgeTotal').textContent = `${pivasSamples.length} Tests`;
+
+            document.getElementById('mgmtCbruTotal').textContent = cbruSamples.length;
+            document.getElementById('mgmtCbruSiteSplit').textContent = `K6N: ${cbruK6N} | KLG backup site: ${cbruKLG}`;
+            document.getElementById('cbruBadgeTotal').textContent = `${cbruSamples.length} Tests`;
+
+            document.getElementById('mgmtPositiveCount').textContent = posCount;
+
+            const ncPassed = monthNCs.filter(n => n.result.startsWith('PASS')).length;
+            const ncRate = monthNCs.length > 0 ? Math.round((ncPassed / monthNCs.length) * 100) : 100;
+            document.getElementById('mgmtNcPassRate').textContent = `${ncRate}%`;
+            document.getElementById('mgmtNcSummary').textContent = `${ncPassed} Passed / ${monthNCs.length} Recorded`;
+
+            const renderDeptDailyRows = (deptSamples, defaultSite, highlightClass) => {
+                const dailyMap = {};
+                deptSamples.forEach(s => {
+                    const siteLabel = s.site || defaultSite;
+                    const key = `${s.date}__${siteLabel}`;
+                    if (!dailyMap[key]) {
+                        dailyMap[key] = {
+                            date: s.date,
+                            site: siteLabel,
+                            tsaSettle: 0, tsaContact: 0, tsaAir: 0,
+                            sdaContact: 0, sdaAir: 0, aseptic: 0, total: 0
+                        };
+                    }
+                    const d = dailyMap[key];
+                    if (s.testType === 'TSA settle plate') d.tsaSettle++;
+                    else if (s.testType === 'TSA contact plate') d.tsaContact++;
+                    else if (s.testType === 'TSA air sampling') d.tsaAir++;
+                    else if (s.testType === 'SDA contact plate') d.sdaContact++;
+                    else if (s.testType === 'SDA air sampling') d.sdaAir++;
+                    else if (s.testType === 'Aseptic technique validation') d.aseptic++;
+                    d.total++;
+                });
+
+                const sortedKeys = Object.keys(dailyMap).sort().reverse();
+                if (sortedKeys.length === 0) {
+                    return `<tr><td colspan="9" class="py-6 text-center text-slate-400">No tests recorded in ${selectedMonth}.</td></tr>`;
+                }
+
+                return sortedKeys.map(k => {
+                    const c = dailyMap[k];
+                    return `
+                        <tr class="hover:bg-slate-50">
+                            <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">${c.date}</td>
+                            <td class="py-2.5 px-2 text-center"><span class="px-2 py-0.5 rounded bg-slate-100 font-bold text-[11px] text-slate-700">${c.site}</span></td>
+                            <td class="py-2.5 px-2 text-center">${c.tsaSettle}</td>
+                            <td class="py-2.5 px-2 text-center">${c.tsaContact}</td>
+                            <td class="py-2.5 px-2 text-center">${c.tsaAir}</td>
+                            <td class="py-2.5 px-2 text-center">${c.sdaContact}</td>
+                            <td class="py-2.5 px-2 text-center">${c.sdaAir}</td>
+                            <td class="py-2.5 px-2 text-center">${c.aseptic}</td>
+                            <td class="py-2.5 px-3 text-right font-bold ${highlightClass}">${c.total}</td>
+                        </tr>
+                    `;
+                }).join('');
+            };
+
+            document.getElementById('pivasDailyTableBody').innerHTML = renderDeptDailyRows(pivasSamples, 'F1', 'text-pantone-blue bg-pantone-blueLight/40');
+            document.getElementById('cbruDailyTableBody').innerHTML = renderDeptDailyRows(cbruSamples, 'K6N', 'text-pantone-green bg-pantone-greenLight/40');
+
+            const ncList = document.getElementById('ncRecordsList');
+            if (monthNCs.length === 0) {
+                ncList.innerHTML = `<p class="text-xs text-slate-400 italic py-2">No Negative Control records logged for ${selectedMonth}.</p>`;
+            } else {
+                ncList.innerHTML = monthNCs.map(nc => {
+                    const isFail = nc.result.startsWith('FAIL');
+                    return `
+                        <div class="p-2.5 rounded-xl border ${isFail ? 'bg-pantone-alertLight border-pantone-alert text-pantone-alert' : 'bg-white border-slate-200'} flex items-center justify-between text-xs">
+                            <div>
+                                <div class="font-mono font-bold">${nc.labNo} <span class="font-sans font-normal text-slate-500">(${nc.date})</span></div>
+                                <div class="text-[11px] text-slate-600">${nc.media} • Staff: <strong>${nc.staff}</strong></div>
+                            </div>
+                            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${isFail ? 'bg-pantone-alert text-white' : 'bg-pantone-greenLight text-pantone-green'}">
+                                ${nc.result}
+                            </span>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+    </script>
+</body>
+</html>
